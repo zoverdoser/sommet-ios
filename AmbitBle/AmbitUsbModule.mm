@@ -55,7 +55,7 @@ int ambit3_read_poi_list_raw(ambit_object_t *object, uint8_t **out, size_t *out_
 int ambit3_set_poi_list(ambit_object_t *object, const uint8_t *expected, size_t expected_len,
                         const uint8_t *new_list, size_t new_len);
 int ambit3_read_memory_map_raw(ambit_object_t *object, uint8_t **out, size_t *out_len);
-int ambit3_read_object_by_id_raw(ambit_object_t *object, uint8_t entry_id, uint8_t **out, size_t *out_len);
+int ambit3_read_object_by_id_raw(ambit_object_t *object, uint8_t entry_id, uint32_t cursor, uint8_t **out, size_t *out_len);
 int ambit3_read_settings_raw(ambit_object_t *object, uint8_t **out, size_t *out_len);
 int ambit3_write_settings_raw(ambit_object_t *object, const uint8_t *data, size_t datalen, uint8_t **out, size_t *out_len);
 int ambit3_read_custom_modes_raw(ambit_object_t *object, uint8_t *out_buffer);
@@ -1179,9 +1179,11 @@ RCT_EXPORT_METHOD(setPoiList:(NSString *)expectedB64 newList:(NSString *)newList
     else resolve(@(result));
 }
 
-RCT_EXPORT_METHOD(readObjectRaw:(NSInteger)entryId resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject) {
+RCT_EXPORT_METHOD(readObjectRaw:(NSInteger)entryId cursor:(NSInteger)cursor
+                  resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject) {
     if (entryId < 0 || entryId > UINT8_MAX) { reject(@"BAD_ENTRY_ID", @"Invalid watch object ID", nil); return; }
-    [self rawRead:^int(ambit_object_t *d, uint8_t **o, size_t *l){ return ambit3_read_object_by_id_raw(d, (uint8_t)entryId, o, l); }
+    if (cursor < 0 || cursor > UINT32_MAX) { reject(@"BAD_CURSOR", @"Invalid watch object cursor", nil); return; }
+    [self rawRead:^int(ambit_object_t *d, uint8_t **o, size_t *l){ return ambit3_read_object_by_id_raw(d, (uint8_t)entryId, (uint32_t)cursor, o, l); }
           resolve:resolve reject:reject code:@"OBJECT_READ_FAILED"];
 }
 RCT_EXPORT_METHOD(readMemoryMapRaw:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject) {
@@ -1189,11 +1191,11 @@ RCT_EXPORT_METHOD(readMemoryMapRaw:(RCTPromiseResolveBlock)resolve rejecter:(RCT
           resolve:resolve reject:reject code:@"MEMMAP_READ_FAILED"];
 }
 RCT_EXPORT_METHOD(readDeviceHistoryRaw:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject) {
-    [self rawRead:^int(ambit_object_t *d, uint8_t **o, size_t *l){ return ambit3_read_object_by_id_raw(d, 0x67, o, l); }
+    [self rawRead:^int(ambit_object_t *d, uint8_t **o, size_t *l){ return ambit3_read_object_by_id_raw(d, 0x67, 0, o, l); }
           resolve:resolve reject:reject code:@"HISTORY_READ_FAILED"];
 }
 RCT_EXPORT_METHOD(readDeviceLogRaw:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject) {
-    [self rawRead:^int(ambit_object_t *d, uint8_t **o, size_t *l){ return ambit3_read_object_by_id_raw(d, 0x53, o, l); }
+    [self rawRead:^int(ambit_object_t *d, uint8_t **o, size_t *l){ return ambit3_read_object_by_id_raw(d, 0x53, 0, o, l); }
           resolve:resolve reject:reject code:@"DEVLOG_READ_FAILED"];
 }
 RCT_EXPORT_METHOD(readSettingsRaw:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject) {

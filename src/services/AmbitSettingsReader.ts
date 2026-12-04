@@ -88,7 +88,7 @@ export interface SettingField {
 // schema family - the Traverse shifts nearly every id off the Ambit3's, so ONE hardcoded table
 // decoded a Traverse's Personal fields off the wrong bytes (verified live 2026-08-16). Both apps
 // now derive ids from the connected watch's own schema. See AmbitSettingsTemplates.ts.
-export { AMBIT3_FIELDS as AMBIT3_SETTINGS_FIELDS, TRAVERSE_FIELDS as TRAVERSE_SETTINGS_FIELDS, VERTICAL_FIELDS as VERTICAL_SETTINGS_FIELDS } from './AmbitSettingsTemplates';
+export { AMBIT3_FIELDS as AMBIT3_SETTINGS_FIELDS, TRAVERSE_FIELDS as TRAVERSE_SETTINGS_FIELDS, VERTICAL_FIELDS as VERTICAL_SETTINGS_FIELDS, TRAVERSE_ALPHA_FIELDS as TRAVERSE_ALPHA_SETTINGS_FIELDS } from './AmbitSettingsTemplates';
 
 // Kailash's own real, smaller schema (41 entries total vs. the Ambit3's ~324) - every
 // field here is exactly what the real 7R iOS app's own settings screen shows (see this
@@ -128,9 +128,8 @@ export const KAILASH_SETTINGS_FIELDS: SettingField[] = [
   // byte-exact against this watch's own real schema descriptor: entry 0x36 is a GROUP,
   // sml.DeviceSettings.HomeLocation, packing two little-endian int32 sub-fields
   // (Latitude, Longitude), each with a real <MOD> tag confirming the degrees*1e7
-  // encoding this project's own POI format already uses. Decoded from the real capture:
-  // 50.6240395, 3.0552564 - matches Lille, France (André's real home city) to within
-  // ~0.6 km. Writable (AmbitSettingsWriter.ts's own writeSetting(), range-checked to
+  // encoding this project's own POI format already uses; the capture's values decode to the
+  // home location set in the 7R app. Writable (AmbitSettingsWriter.ts's own writeSetting(), range-checked to
   // [-90,90]/[-180,180] before anything is sent, "prove it by re-read" like every other
   // field) - not yet hardware-confirmed, same as every field in this table beyond
   // display_dark, the only one individually checked live on this specific watch so far.
@@ -138,6 +137,12 @@ export const KAILASH_SETTINGS_FIELDS: SettingField[] = [
     signed: true, byteOffset: 0, scale: 1e7 },
   { key: 'home_longitude', entryId: 0x36, kind: 'coord', byteWidth: 4,
     signed: true, byteOffset: 4, scale: 1e7 },
+  // NotificationsOff: what the 7R app pushes from its Connectivity section. This table is the
+  // 7R app's settings and nothing more, as on the desktop (tools/settings_write.py
+  // KAILASH_SETTINGS, which says why): 19 other fields of the Kailash's descriptor, shared with
+  // the Ambit3 (compass declination, views, shortcuts...), were offered on 2026-11-26 and
+  // removed the same day. The 7R app never shows or writes them.
+  { key: 'notifications_off', label: 'Disable notifications', entryId: 0x13, kind: 'bool', byteWidth: 1 },
 ];
 
 const MAGIC = [0x53, 0x42, 0x45, 0x4d, 0x30, 0x31, 0x30, 0x32]; // "SBEM0102"

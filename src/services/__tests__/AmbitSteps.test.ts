@@ -4,10 +4,11 @@ jest.mock('@react-native-async-storage/async-storage', () => ({
   setItem: jest.fn(async (k: string, v: string) => { store[k] = v; }),
 }));
 jest.mock('../../native/AmbitUsbModule', () => ({ getDeviceInfo: jest.fn(), readObjectRaw: jest.fn() }));
+import { getDeviceInfo, readObjectRaw } from '../../native/AmbitUsbModule';
 import { bytesToBase64 } from '../Base64';
 import {
   decodeWatchSteps, loadWatchActivity, loadWatchRecovery, loadWatchSteps, mergeWatchActivity,
-  mergeWatchSteps, weekActivity, weekSteps,
+  mergeWatchSteps, syncWatchSteps, weekActivity, weekSteps,
 } from '../AmbitSteps';
 
 // Same shape as tools/test_ambit_steps.py: a DeviceHistory reply as a real Ambit3 Peak sends it
@@ -15,7 +16,8 @@ import {
 // the timestamp as long-id entries [ff][u16 id][len]. The numbers are made up.
 function entry(id: number, data: number[]): number[] {
   const head = id < 0xff ? [id] : [0xff, id & 0xff, id >> 8];
-  return [...head, data.length, ...data];
+  const length = data.length < 0xff ? [data.length] : [0xff, ...u32s([data.length])];
+  return [...head, ...length, ...data];
 }
 function u32s(values: number[]): number[] {
   return values.flatMap(v => [v & 0xff, (v >>> 8) & 0xff, (v >>> 16) & 0xff, (v >>> 24) & 0xff]);
@@ -151,5 +153,133 @@ describe('weekSteps', () => {
       ['Fri', -1, false], ['Sat', -1, false], ['Sun', -1, false]]);
     expect([w.total, w.max, w.days[0].date, w.days[6].date])
       .toEqual([20000, 12000, '2026-10-19', '2026-10-25']);
+  });
+});
+
+// watch-protocol/10 batch B (2026-11-26): the Vertical and the Traverse keep the same 30-day
+// record under their own ids (their descriptors; tools/test_ambit_steps.py checks the table).
+describe('steps ids per model', () => {
+  const { stepsIdsFor, STEPS_IDS } = require('../AmbitSteps');
+  function replyWith(ids: any, steps: number[], rings: boolean): string {
+    const magic = Array.from('SBEM0102').map(c => c.charCodeAt(0));
+    const stamp = '2026-11-26T09:20:00+03:00';
+    const bytes = [
+      ...u32s([0]), 1, 0, ...magic,
+      ...(rings ? [...entry(ids.recovery, [40, 0, 41, 0]), ...entry(ids.weekly, [0x84, 0x03, 0x78, 0x00])] : []),
+      ...entry(ids.steps, u32s(steps)),
+      ...entry(ids.timestamp, [...Array.from(stamp).map(c => c.charCodeAt(0)), 0]),
+    ];
+    return bytesToBase64(new Uint8Array(bytes));
+  }
+  const twoDays = [...Array(28).fill(0xffffffff), 9100, 412];
+
+  it('picks DeviceHistory IDs by codename or name', () => {
+    expect(stepsIdsFor('Emu Suunto Ambit3 Peak')).toBe(STEPS_IDS.emu);
+    expect(stepsIdsFor('Kaka Suunto Ambit3 Vertical')).toBe(STEPS_IDS.kaka);
+    expect(stepsIdsFor('Loon Suunto Traverse Alpha')).toBe(STEPS_IDS.loon);
+    expect(stepsIdsFor('Suunto Traverse')).toBe(STEPS_IDS.jabiru);
+    expect(stepsIdsFor('Hoopoe Suunto Kailash')).toBeNull();
+    expect(stepsIdsFor('Duck Suunto Ambit2')).toBeNull();
+    expect(stepsIdsFor('Bluebird Suunto Ambit')).toBeNull();
+  });
+
+  it('decodes a Vertical reply with its own ids', () => {
+    const r = decodeWatchSteps(replyWith(STEPS_IDS.kaka, twoDays, true), STEPS_IDS.kaka)!;
+    expect(r.days.map((d: any) => [d.date, d.steps])).toEqual([['2026-11-25', 9100], ['2026-11-26', 412]]);
+    expect(r.activity[r.activity.length - 1].kcal).toBe(120);
+    expect(r.recovery).not.toBeNull();
+  });
+
+  it('decodes a Traverse reply: days, no Activity display, no recovery', () => {
+    const r = decodeWatchSteps(replyWith(STEPS_IDS.jabiru, twoDays, false), STEPS_IDS.jabiru)!;
+    expect(r.days.map((d: any) => [d.date, d.steps])).toEqual([['2026-11-25', 9100], ['2026-11-26', 412]]);
+    expect(r.activity).toEqual([]);
+    expect(r.recovery).toBeNull();
+  });
+
+  it('refuses a Vertical reply read with the Peak ids (no wrong numbers)', () => {
+    expect(decodeWatchSteps(replyWith(STEPS_IDS.kaka, twoDays, true))).toBeNull();
+  });
+});
+
+describe('Kailash steps during sync', () => {
+  const readPage = jest.mocked(readObjectRaw);
+  const status = jest.mocked(getDeviceInfo);
+  const sample = (time: string, count: number) => [
+    ...Array.from(time, c => c.charCodeAt(0)), 0, ...u32s([count]),
+  ];
+  const page = (cursor: number, withMagic: boolean, ...samples: number[][]) =>
+    bytesToBase64(Uint8Array.from([
+      ...u32s([cursor]), 1, 0,
+      ...(withMagic ? Array.from('SBEM0102', c => c.charCodeAt(0)) : []),
+      ...entry(0x8e, samples.flat()),
+    ]));
+
+  beforeEach(() => {
+    for (const key of Object.keys(store)) delete store[key];
+    readPage.mockReset();
+    status.mockResolvedValue({
+      name: 'Suunto Kailash', model: 'Hoopoe', serial: 'kailash',
+      fwVersion: '2.0.5', hwVersion: '', battery: 80,
+    });
+  });
+
+  it('stores a one-sample reply as today', async () => {
+    readPage.mockResolvedValueOnce(page(0, true, sample('2026-11-26T09:20:00+03:00', 15)));
+    expect(await syncWatchSteps()).toBe(1);
+    expect(await loadWatchSteps()).toEqual([{ date: '2026-11-26', steps: 15 }]);
+  });
+
+  it('stores only today from a full 31-sample timeline', async () => {
+    const history = Array.from({ length: 30 }, (_, i) => sample('2026-11-01T00:00:00', 7000 + i));
+    readPage.mockResolvedValueOnce(page(0, true, ...history, sample('2026-11-26T09:20:00+03:00', 15)));
+    expect(await syncWatchSteps()).toBe(1);
+    expect(await loadWatchSteps()).toEqual([{ date: '2026-11-26', steps: 15 }]);
+  });
+
+  it('follows a cursor and stores only the dated final sample', async () => {
+    readPage
+      .mockResolvedValueOnce(page(514, true, sample('2026-11-01T00:00:00', 7000)))
+      .mockResolvedValueOnce(page(0, false, sample('2026-11-26T09:20:00+03:00', 15)));
+    expect(await syncWatchSteps()).toBe(1);
+    expect(readPage.mock.calls).toEqual([[0x91, 0], [0x91, 514]]);
+    expect(await loadWatchSteps()).toEqual([{ date: '2026-11-26', steps: 15 }]);
+  });
+
+  it('does not persist a partial timeline', async () => {
+    readPage
+      .mockResolvedValueOnce(page(514, true, sample('2026-11-01T00:00:00', 7000)))
+      .mockResolvedValueOnce(page(0, false, [0x31, 0, 0]));
+    expect(await syncWatchSteps()).toBe(0);
+    expect(await loadWatchSteps()).toEqual([]);
+  });
+});
+
+// The Ambit3 Vertical's ascent history from the same reply (sommet-builds/vertical-ascent-re).
+describe('Vertical ascent history', () => {
+  const { STEPS_IDS } = require('../AmbitSteps');
+  const u16s = (v: number[]) => v.flatMap(x => [x & 0xff, (x >> 8) & 0xff]);
+  const text = (s: string) => [...Array.from(s).map(c => c.charCodeAt(0)), 0];
+  it('sums the watch\'s week and year, and reads its totals and reset date', () => {
+    const k = STEPS_IDS.kaka;
+    const magic = Array.from('SBEM0102').map(c => c.charCodeAt(0));
+    const bytes = [
+      ...u32s([0]), 1, 0, ...magic,
+      ...entry(k.ascent.totalTime, u32s([7 * 3600 + 1800])),
+      ...entry(k.ascent.total, u32s([52345])),
+      ...entry(k.ascent.days, u16s([0, 120, 0, 450, 30, 0, 210])),
+      ...entry(k.ascent.year, u32s([1000, 2000, 0, 0, 0, 0, 0, 0, 0, 0, 4100, 810])),
+      ...entry(k.ascent.since, text('2026-11-24T00:00:00')),
+      ...entry(k.ascent.sinceTotal, u32s([810])),
+      ...entry(k.steps, u32s([...Array(29).fill(0), 412])),
+      ...entry(k.timestamp, text('2026-11-26T09:20:00+03:00')),
+    ];
+    const r = decodeWatchSteps(bytesToBase64(new Uint8Array(bytes)), k)!;
+    expect(r.ascent).toEqual({ week_m: 810, year_m: 7910, total_m: 52345, total_hours: 7,
+      since: { date: '2026-11-24', total_m: 810 }, time: '2026-11-26T09:20' });
+    expect(r.days[r.days.length - 1]).toEqual({ date: '2026-11-26', steps: 412, today: true });
+  });
+  it('gives a Peak reply no ascent', () => {
+    expect(decodeWatchSteps(reply(counts))!.ascent).toBeUndefined();
   });
 });

@@ -8,6 +8,7 @@ import { entryLabel, installRecord, isManaged, planDiff, rebuildAppsRegion, stal
 import { ANY_MODE_ACTIVITY, freeRuleId, restampRuleIds, ruleIdOf, withRuleId } from './WorkoutRuleIds';
 import { backupApps } from './AppsBackup';
 import { loadInstalled, saveInstalled } from './CalendarRecord';
+import { t } from '../i18n';
 
 // Orchestration for the Calendar feature (native I/O) - the Android counterpart to
 // tools/training_calendar.py's sync(), reusing the same read/write/verify shape as
@@ -107,6 +108,11 @@ export async function syncCalendar(
   }
   try {
     onState({ phase: 'reading' });
+    const info = await getDeviceInfo().catch(() => null);
+    if (info?.model === 'Hoopoe' || /^(?:Suunto\s+)?Kailash\b/i.test(info?.name ?? '')) {
+      onState({ phase: 'error', error: t.workoutCalendarKailashNoPlans });
+      return null;
+    }
     const apps = await resolveRegion('Apps');
     if (!apps) { onState({ phase: 'error', error: 'This watch has no App Zone (Apps) region.' }); return null; }
 
@@ -118,8 +124,7 @@ export async function syncCalendar(
     const { existing, raw: appsBefore } = await readExistingAppsStable(apps.base);
 
     // What this tablet put on this watch: only those, and past ones, are erased (CalendarRecord).
-    let serial = '';
-    try { serial = (await getDeviceInfo()).serial ?? ''; } catch { /* no record: nothing is its own */ }
+    const serial = info?.serial ?? '';
     const mine = await loadInstalled(serial);
     const planLabels = new Set(plan.map((e) => entryLabel(e.date, e.workoutName)));
 

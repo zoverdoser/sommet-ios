@@ -23,9 +23,9 @@ import { t } from '../i18n';
 // the services (AmbitSettingsService picks the curated field table + writeDevice per model):
 //   - Ambit1/2 (legacy 0x0b01): general + personal-profile fields writable via
 //     writeLegacyPersonalSetting; device flagged readOnly with those as the exception.
-//   - Ambit3 / Traverse (SBEM 0x1101 per-screen templates): writable where a write template
+//   - Ambit3 / Vertical / Traverse / Traverse Alpha: writable where a per-screen template
 //     exists; a field with none stays read-only.
-//   - Kailash (Hoopoe): writable over cable (full-blob), no Personal-profile fields.
+//   - Kailash (Hoopoe): each edit writes one complete settings entry.
 
 const SETTINGS_SCREEN_ORDER: SettingScreen[] = ['general', 'units', 'personal', 'other'];
 const SETTINGS_SCREEN_TITLE: Record<SettingScreen, string> = {

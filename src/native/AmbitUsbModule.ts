@@ -349,8 +349,8 @@ export function readDeviceLogRaw(): Promise<string> {
  * sml.DeviceHistory (0x97 on fw 2.4.17), its daily steps - see AmbitSteps.ts. The watch must
  * already be connected (USB or BLE: both use the same native device).
  */
-export function readObjectRaw(entryId: number): Promise<string> {
-  return NativeAmbit.readObjectRaw(entryId);
+export function readObjectRaw(entryId: number, cursor = 0): Promise<string> {
+  return NativeAmbit.readObjectRaw(entryId, cursor);
 }
 
 /**
@@ -427,14 +427,9 @@ export function writePersonalSetting(offset: number, width: number, value: numbe
 }
 
 /**
- * Real, hardware-confirmed 2026-08-08: writes a full sml.DeviceSettings blob back via
- * 0x1101 - André confirmed on a real connected Ambit3's own screen that this exact
- * mechanism visibly switched the display Light -> Dark. `dataBase64` must be the *entire*
- * settings blob (read via readSettingsRaw(), patch one field, send the whole thing back) -
- * see AmbitSettingsWriter.ts's own writeSetting() for that dance. Resolving `true` here
- * only means the write was sent without error - it does NOT by itself confirm the watch
- * applied it; the caller re-reads to check, matching this project's own "prove it, don't
- * just trust the ACK" rule found necessary during live testing.
+ * Writes the encoded DeviceSettings payload via 0x1101. AmbitSettingsWriter builds it
+ * from a fresh read using the watch's screen template or the single Kailash entry,
+ * then reads the settings again to confirm the change.
  */
 export function writeSettingsRaw(dataBase64: string): Promise<boolean> {
   return NativeAmbit.writeSettingsRaw(dataBase64);

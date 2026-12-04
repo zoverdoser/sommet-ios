@@ -20,6 +20,7 @@ import { DeviceProvider, DeviceInfo } from './DeviceProvider';
 import { SyncProgressEvent } from '../../native/AmbitUsbModule';
 import { decodeTrackLogToActivities, KAILASH_TRACKLOG_BASE, KAILASH_TRACKLOG_SIZE } from '../KailashTrackLogReader';
 import { decodeDeviceHistory, KailashSession } from '../KailashHistoryReader';
+import { syncWatchSteps } from '../AmbitSteps';
 
 export class KailashDeviceProvider implements DeviceProvider {
   readonly deviceName = 'Suunto Kailash';
@@ -28,8 +29,9 @@ export class KailashDeviceProvider implements DeviceProvider {
   // distance now carried as a <distance> extension) instead of keeping the first, stale one.
   readonly refreshExisting = true;
 
-  connect(): Promise<DeviceInfo> {
-    return AmbitUsbModule.connect();
+  async connect(): Promise<DeviceInfo> {
+    const { name, vendorId = 0x1493, productId = 0x002a } = await AmbitUsbModule.connect();
+    return { name, vendorId, productId };
   }
 
   disconnect(): Promise<void> {
@@ -76,6 +78,10 @@ export class KailashDeviceProvider implements DeviceProvider {
   // libambit sends the Kailash its own clock push (0x1201 ISO 8601), see date_time_set().
   setClock(): Promise<boolean> {
     return AmbitUsbModule.setDateTime();
+  }
+
+  syncDailySteps(): Promise<number> {
+    return syncWatchSteps();
   }
 
   // The serial the desktop saves moves under (its device column), from the device-info read.

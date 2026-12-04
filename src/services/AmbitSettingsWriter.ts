@@ -8,16 +8,13 @@ import {
   BOOL_ENTRIES,
 } from './AmbitSettingsTemplates';
 
-// Which per-device write plumbing to use. Ambit3 family and Traverse share the same 0x1101
-// template mechanism but with different entry ids (their schemas differ); Kailash never gets
-// here (it writes single entries over 0x1201). Defaults to 'ambit3' for callers that predate
-// the per-device split.
-export type WriteDevice = 'ambit3' | 'traverse' | 'kailash';
+// Each model has its own entry IDs. Kailash writes one entry instead of a whole screen.
+export type WriteDevice = 'ambit3' | 'traverse' | 'traverse_alpha' | 'vertical' | 'kailash';
 
 // Real, hardware-confirmed write dance, 2026-08-08: read the full settings blob fresh,
 // patch exactly the bytes for one field (found by its real entry ID, from whichever field
 // table the caller passes - AMBIT3_SETTINGS_FIELDS or KAILASH_SETTINGS_FIELDS, never a
-// cached/assumed byte offset), write the whole blob back, and re-read to confirm - mirrors
+// cached/assumed byte offset), write the matching screen or entry, and re-read to confirm - mirrors
 // the companion research project's tools/settings_write.py's own write_one() exactly,
 // including its "prove it, don't just trust the ACK" standard: `ok` here is only true
 // once a fresh re-read actually shows the new value, not just because the native write
@@ -40,6 +37,7 @@ export function splitEntries(bytes: Uint8Array): { prefix: Uint8Array; entries: 
       len = (bytes[off] | (bytes[off + 1] << 8) | (bytes[off + 2] << 16) | (bytes[off + 3] << 24)) >>> 0;
       off += 4;
     }
+    if (len > bytes.length - off) return null;
     entries.push([id, bytes.subarray(off, off + len)]);
     off += len;
   }
@@ -155,6 +153,7 @@ function findFieldOffset(bytes: Uint8Array, field: SettingField): number | null 
       len = (bytes[off] | (bytes[off + 1] << 8) | (bytes[off + 2] << 16) | (bytes[off + 3] << 24)) >>> 0;
       off += 4;
     }
+    if (len > bytes.length - off) return null;
     if (id === field.entryId) {
       return len >= need ? off + (field.byteOffset ?? 0) : null;
     }
@@ -278,10 +277,11 @@ export async function writeSetting(
   // they cannot drift apart).
   //
   // The Ambit3 family (Ambit3 + Traverse) sends ONLY the screen this field belongs to, so the
-  // paired phone's BLE bond keys never ride along. Kailash has no such per-screen template and
-  // no bond keys in a cable reply, so it takes the original whole-blob patch: change the one
-  // field in place and write the whole settings blob back. (0x1201 single-entry pushes are the
-  // BLE path; over cable Kailash uses the same 0x1101 write as everyone else.)
+  // paired phone's BLE bond keys never ride along. The Kailash has no per-screen template; it
+  // gets the one entry alone (the read's own header, then that entry), as the desktop's
+  // _write_single_entry does since 2026-08-10, when André's Kailash merged such a write over the
+  // cable and kept the other 40 entries byte-identical. Until 2026-11-26 Android wrote the whole
+  // blob back, which also re-sent the paired phone's bond record (entry 0x35, keys included).
   const screen = device === 'kailash' ? null : KEY_SCREEN[device][key];
   const entryStart = offset - (field.byteOffset ?? 0);
   const entryData = new Uint8Array(before.subarray(entryStart, entryStart + field.byteWidth + (field.byteOffset ?? 0)));
@@ -289,9 +289,17 @@ export async function writeSetting(
 
   let payload: Uint8Array | null = null;
   if (device === 'kailash') {
-    const patched = new Uint8Array(before);
-    encodeField(patched, offset, field, value);
-    payload = patched;
+    const split = splitEntries(before);
+    const current = split?.entries.find(([id]) => id === field.entryId)?.[1];
+    if (split && current) {
+      const data = new Uint8Array(current);            // the whole entry (HomeLocation holds two)
+      encodeField(data, field.byteOffset ?? 0, field, value);
+      const entry = encodeEntry(field.entryId, data);
+      payload = new Uint8Array(split.prefix.length + MAGIC.length + entry.length);
+      payload.set(split.prefix, 0);
+      payload.set(MAGIC, split.prefix.length);
+      payload.set(entry, split.prefix.length + MAGIC.length);
+    }
   } else if (screen) {
     payload = buildWritePayload(device, before, screen, {
       entryId: field.entryId,

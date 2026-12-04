@@ -951,6 +951,7 @@ const fr = {
   workoutCalendarSyncing: 'Synchronisation…',
   workoutCalendarSyncedMsg: 'Montre synchronisée.',
   workoutCalendarPickModeFirst: 'Choisissez un mode sportif.',
+  workoutCalendarKailashNoPlans: 'La Kailash ne prend pas en charge les plans d’entraînement.',
   // ── Gear tracker (v3) ──
   gearButton: 'Matériel',
   gearScreenTitle: 'Matériel',
@@ -1917,6 +1918,7 @@ const en: typeof fr = {
   workoutCalendarSyncing: 'Syncing...',
   workoutCalendarSyncedMsg: 'Watch synced.',
   workoutCalendarPickModeFirst: 'Pick a sport mode.',
+  workoutCalendarKailashNoPlans: 'The Kailash does not support training plans.',
   // ── Gear tracker (v3) ──
   gearButton: 'Gear',
   gearScreenTitle: 'Gear',

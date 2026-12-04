@@ -142,9 +142,7 @@ export async function runSync(
     }
   }
 
-  // ── 2d. Daily steps (Ambit3) ─────────────────────────────────────────────────
-  // The watch keeps only 30 days of step counts; each sync stores what it has, for the Health
-  // screen. Best-effort and silent: it never fails the sync.
+  // Read the watch's daily steps and other supported health data for the Health screen.
   if (provider.syncDailySteps) {
     const n = await provider.syncDailySteps();
     if (n > 0) console.log(`[steps] ${n} day(s) of steps read from the watch`);

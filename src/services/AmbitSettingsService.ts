@@ -2,7 +2,7 @@ import { connect, disconnect, getDeviceInfo, readSettingsRaw, readPersonalSettin
 import { writePersonalField } from './AmbitPersonalSettingsWriter';
 import {
   AMBIT3_SETTINGS_FIELDS, TRAVERSE_SETTINGS_FIELDS, KAILASH_SETTINGS_FIELDS, VERTICAL_SETTINGS_FIELDS, SettingField,
-  decodeSettings, DecodedSetting,
+  TRAVERSE_ALPHA_SETTINGS_FIELDS, decodeSettings, DecodedSetting,
 } from './AmbitSettingsReader';
 import { decodePersonalSettings } from './AmbitPersonalSettingsReader';
 import { writeSetting as writeSettingRaw, WriteSettingResult, WriteDevice } from './AmbitSettingsWriter';
@@ -19,15 +19,22 @@ export function isAmbit12(name?: string): boolean {
   return name === 'Suunto Ambit' || name.startsWith('Suunto Ambit 2');
 }
 
-// Traverse and Traverse Alpha. openambit drives them with the SAME ambit3 driver as the Ambit3
-// family, but their SCHEMA assigns different entry ids (Personal.Weight is 0x1b, not the
-// Ambit3's 0x19; nearly every id is shifted). 2026-08-16: they now have their OWN generated
-// field table (TRAVERSE_SETTINGS_FIELDS) + write templates from the real Traverse fw 2.0.22
-// descriptor, so they read correctly and are writable via the same 0x1101 mechanism (the
-// per-screen templates resolved through the Traverse schema).
-function isTraverse(name?: string): boolean {
-  if (!name) return false;
-  return name.startsWith('Suunto Traverse');
+const settingsFields: Record<WriteDevice, SettingField[]> = {
+  ambit3: AMBIT3_SETTINGS_FIELDS,
+  traverse: TRAVERSE_SETTINGS_FIELDS,
+  traverse_alpha: TRAVERSE_ALPHA_SETTINGS_FIELDS,
+  vertical: VERTICAL_SETTINGS_FIELDS,
+  kailash: KAILASH_SETTINGS_FIELDS,
+};
+
+function settingsDevice(model?: string, name?: string): WriteDevice {
+  const code = model?.trim().toLowerCase();
+  const label = name?.trim().replace(/^Suunto\s+/i, '').toLowerCase() ?? '';
+  if (code === 'hoopoe' || label.startsWith('kailash')) return 'kailash';
+  if (code === 'kaka' || label.startsWith('ambit3 vertical')) return 'vertical';
+  if (code === 'loon' || label.startsWith('traverse alpha')) return 'traverse_alpha';
+  if (code === 'jabiru' || label.startsWith('traverse')) return 'traverse';
+  return 'ambit3';
 }
 
 // Thin connect/read/disconnect and connect/write/disconnect orchestration, matching
@@ -47,8 +54,7 @@ export interface ReadSettingsState {
   phase: 'idle' | 'connecting' | 'reading' | 'done' | 'error';
   settings?: DecodedSetting[];
   fields?: SettingField[];
-  // Which write plumbing the caller should pass back on a write - 'ambit3' | 'traverse' |
-  // 'kailash'. Undefined means read-only (Ambit 1/2). See AmbitSettingsWriter.WriteDevice.
+  // Which model's write template to use. Undefined for legacy settings.
   writeDevice?: WriteDevice;
   isKailash?: boolean;
   // The connected watch's own friendly name (e.g. "Suunto Kailash", "Suunto Ambit3
@@ -88,14 +94,12 @@ export async function readAmbitSettings(report: (s: ReadSettingsState) => void):
   }
   onState({ phase: 'reading' });
   try {
-    let isKailash = false;
-    let isVertical = false;
+    let writeDevice: WriteDevice = 'ambit3';
     let deviceName: string | undefined;
     try {
       const info = await getDeviceInfo();
-      isKailash = info.model === 'Hoopoe';
-      isVertical = info.model === 'Kaka';
       deviceName = info.name || undefined;
+      writeDevice = settingsDevice(info.model, deviceName);
     } catch { /* non-fatal - assume Ambit3 */ }
 
     // Ambit 1/2 family: legacy personal-settings read, read-only (no `fields` -> no write).
@@ -105,23 +109,9 @@ export async function readAmbitSettings(report: (s: ReadSettingsState) => void):
       return;
     }
 
-    // Ambit3 Vertical: its own entry numbers (28 of the Peak's 33 differ, ticket 06), read only
-    // until a settings write has been seen working on one (desktop settings_write._WRITES_UNVERIFIED).
-    if (isVertical) {
-      const settings = decodeSettings(await readSettingsRaw(), VERTICAL_SETTINGS_FIELDS);
-      onState({ phase: 'done', settings, deviceName, readOnly: true });
-      return;
-    }
-
-    // Per-device field table AND write plumbing, keyed off the connected watch: each schema
-    // family assigns its own entry ids, so one table can't serve all three.
-    const traverse = isTraverse(deviceName);
-    const fields = isKailash ? KAILASH_SETTINGS_FIELDS
-      : traverse ? TRAVERSE_SETTINGS_FIELDS
-      : AMBIT3_SETTINGS_FIELDS;
-    const writeDevice: WriteDevice = isKailash ? 'kailash' : traverse ? 'traverse' : 'ambit3';
+    const fields = settingsFields[writeDevice];
     const settings = decodeSettings(await readSettingsRaw(), fields);
-    onState({ phase: 'done', settings, fields, writeDevice, isKailash, deviceName });
+    onState({ phase: 'done', settings, fields, writeDevice, isKailash: writeDevice === 'kailash', deviceName });
   } catch (e: any) {
     onState({ phase: 'error', error: e?.message ?? 'Failed to read settings' });
   } finally {
@@ -160,7 +150,22 @@ export function readWatchMaxRestHr(): Promise<{ maxHr: number | null; restHr: nu
   });
 }
 
-export async function writeAmbitSetting(
+let pendingSettingsWrite: Promise<void> = Promise.resolve();
+
+export function writeAmbitSetting(
+  key: string,
+  value: number,
+  fields: SettingField[],
+  device: WriteDevice,
+  onState: (s: WriteSettingState) => void,
+): Promise<void> {
+  // Keep the read, write, and read-back together when two edits share a settings entry or screen.
+  const write = pendingSettingsWrite.then(() => writeConnectedSetting(key, value, fields, device, onState));
+  pendingSettingsWrite = write.catch(() => {});
+  return write;
+}
+
+async function writeConnectedSetting(
   key: string,
   value: number,
   fields: SettingField[],
@@ -182,6 +187,11 @@ export async function writeAmbitSetting(
   }
   onState({ phase: 'writing' });
   try {
+    const info = await getDeviceInfo();
+    if (isAmbit12(info.name) || settingsDevice(info.model, info.name) !== device) {
+      onState({ phase: 'error', error: 'The connected watch has changed. Read its settings again before editing.' });
+      return;
+    }
     const result = await writeSettingRaw(key, value, fields, device);
     onState({
       phase: result.ok ? 'done' : 'error',

@@ -9,6 +9,8 @@ import { entryLabel } from '../TrainingCalendarCore';
 const mockFiles = new Map<string, string>();
 let mockFlash: Uint8Array = new Uint8Array(0);
 let mockSerial: string | null = '8A153C5111000900';
+let mockModel = 'Emu';
+let mockName = 'Suunto Ambit3 Peak';
 
 function fakeAppsRegion(names: string[]): Uint8Array {
   let region: Uint8Array = new Uint8Array(0);
@@ -37,7 +39,7 @@ jest.mock('../../native/AmbitUsbModule', () => {
     disconnect: jest.fn(async () => {}),
     getDeviceInfo: jest.fn(async () => {
       if (mockSerial == null) throw new Error('no answer');
-      return { model: 'Emu', serial: mockSerial };
+      return { model: mockModel, name: mockName, serial: mockSerial };
     }),
     readRegion: jest.fn(async (_base: number, len: number) => {
       const out = new Uint8Array(len).fill(0xff);
@@ -83,6 +85,27 @@ const W9 = entryLabel('2026-10-31', 'W9 Final Workout');   // put there by the P
 beforeEach(() => {
   mockFiles.clear();
   mockSerial = '8A153C5111000900';
+  mockModel = 'Emu';
+  mockName = 'Suunto Ambit3 Peak';
+});
+
+test.each([
+  ['Hoopoe', '', true],
+  ['', 'Suunto Kailash', false],
+] as const)('blocks Kailash %s %s before any App Zone access (write=%s)', async (model, name, write) => {
+  const usb = require('../../native/AmbitUsbModule');
+  const { resolveRegion } = require('../MemoryMap');
+  resolveRegion.mockClear();
+  usb.readRegion.mockClear();
+  usb.writeRegion.mockClear();
+  mockModel = model;
+  mockName = name;
+  const onState = jest.fn();
+  expect(await syncCalendar([], new Date(2026, 10, 26), write, onState)).toBeNull();
+  expect(onState).toHaveBeenLastCalledWith({ phase: 'error', error: 'The Kailash does not support training plans.' });
+  expect(resolveRegion).not.toHaveBeenCalled();
+  expect(usb.readRegion).not.toHaveBeenCalled();
+  expect(usb.writeRegion).not.toHaveBeenCalled();
 });
 
 test("31/10 again: the PC's workout of the day stays when the tablet syncs", async () => {

@@ -1944,20 +1944,19 @@ int ambit3_read_memory_map_raw(ambit_object_t *object, uint8_t **out, size_t *ou
  * with sml.DeviceHistory (visited cities/countries, travel stats, plus a real "activity
  * mode" logbook bundled in the same reply) - not Kailash-specific at the protocol level,
  * just an entry ID this project happened to find via Kailash first. The request payload
- * shape (4 zero bytes, u16 LE "1", u16 LE "10" = len("SBEM0102") + 2, the magic itself, then
- * the 2-byte entry ID) is fixed across every use of this command seen so far - only the
- * final entry_id byte varies.
+ * starts with a little-endian cursor (zero on the first page), followed by u16 LE 1,
+ * u16 LE 10, "SBEM0102", and the two-byte entry ID.
  *
  * *out is allocated by libambit_protocol_command(); caller frees with plain free() (same as
  * ambit3_read_poi_list_raw's own caller, jni_bridge.cpp - see its own comment on why plain
  * free() is equivalent to libambit_protocol_free() here). Returns 0 on success, -1 on
  * failure.
  */
-int ambit3_read_object_by_id_raw(ambit_object_t *object, uint8_t entry_id, uint8_t **out, size_t *out_len)
+int ambit3_read_object_by_id_raw(ambit_object_t *object, uint8_t entry_id, uint32_t cursor, uint8_t **out, size_t *out_len)
 {
     if (object == NULL || out == NULL || out_len == NULL) return -1;
     uint8_t request[] = {
-        0x00, 0x00, 0x00, 0x00,
+        (uint8_t)cursor, (uint8_t)(cursor >> 8), (uint8_t)(cursor >> 16), (uint8_t)(cursor >> 24),
         0x01, 0x00,
         0x0a, 0x00,
         'S', 'B', 'E', 'M', '0', '1', '0', '2',
@@ -1988,20 +1987,10 @@ int ambit3_read_settings_raw(ambit_object_t *object, uint8_t **out, size_t *out_
 }
 
 /*
- * Writes a real sml.DeviceSettings blob back via 0x1101 - real, hardware-confirmed
- * 2026-08-08 (tools/settings_write.py's own docstring): André confirmed on a real
- * connected Ambit3 Peak's own screen that flipping the Display.Invert byte in a blob
- * obtained from ambit3_read_settings_raw() and writing it back here visibly switched the
- * display Light -> Dark. `data`/`datalen` should be the *entire* settings blob (a single
- * changed byte's worth of edits, not a partial tree) - the caller is responsible for
- * reading first, patching the one field it wants to change, and passing the whole thing
- * back, matching how the reference SuuntoLink client itself works
- * (EmuDevice::saveSettings, see custom_modes_andre.md). The watch replies with an empty
- * body on success (confirmed live) - *out / *out_len will be 0/NULL in that case, which is
- * not itself a failure; callers should re-read via ambit3_read_settings_raw() to confirm
- * a write actually took effect, the same "prove it, don't just trust the ACK" rule
- * settings_write.py's own write_one() already applies. Returns 0 on success, -1 on
- * failure.
+ * Sends an encoded sml.DeviceSettings payload via 0x1101. The caller builds the write
+ * from the model's screen template or a single Kailash entry and reads the settings
+ * back to confirm the change. An empty response body is valid. Returns 0 on success
+ * or -1 on transport failure.
  */
 int ambit3_write_settings_raw(ambit_object_t *object, const uint8_t *data, size_t datalen, uint8_t **out, size_t *out_len)
 {

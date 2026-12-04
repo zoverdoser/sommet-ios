@@ -995,13 +995,11 @@ export default function HomeScreen() {
       // activity source is the passive TrackLog region, decoded to GPX in TS and routed
       // through this exact same sync pipeline (writeGpxFile/markActivitySynced) so no new
       // "synced activities" list/UI is needed for it.
-      // Over BLE the connection is already up (GATT server + handshake); use the
-      // BLE provider so sync doesn't try a USB connect() ("check cable" error).
-      // The native getLogs itself is transport-agnostic (operates on the shared
-      // device), so activity read works the same either way once connected.
-      const provider = bleConnectedRef.current
-        ? ambitBleDeviceProvider
-        : (isKailash(ambitInfo) ? kailashDeviceProvider : undefined);
+      // Kailash uses its own provider over BLE too. Other BLE models use the
+      // standard activity reader on the shared, already-connected watch.
+      const provider = isKailash(ambitInfo)
+        ? kailashDeviceProvider
+        : bleConnectedRef.current ? ambitBleDeviceProvider : undefined;
       // One-time post-upgrade re-import: rebuild every still-on-watch move's native FIT (with
       // hr/power/etc.) since existing GPX never carried those. Runs on the first sync after the
       // upgrade; the flag clears only once this sync succeeds, so a watch-less first launch just
