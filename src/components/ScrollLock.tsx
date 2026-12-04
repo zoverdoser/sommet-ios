@@ -3,7 +3,7 @@
 // a finger held still on a map grabs it, and the page must stop scrolling so the drag moves the
 // map instead. On Android the native ScrollView takes a moving finger before any JS handler
 // sees it, so the only reliable way is to turn its scrolling off while the map is held.
-import React, { createContext, forwardRef, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import React, { createContext, forwardRef, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, ScrollViewProps } from 'react-native';
 
 type Lock = { lock: () => void; unlock: () => void };
@@ -17,13 +17,30 @@ export function useScrollLock(): Lock {
 
 /** A ScrollView whose scrolling a map inside it can pause (same props as ScrollView). */
 export const LockableScrollView = forwardRef<ScrollView, ScrollViewProps>((props, ref) => {
+  const parent = useScrollLock();
   const [locked, setLocked] = useState(false);
   const holders = useRef(0);
-  const lock = useCallback(() => { holders.current += 1; setLocked(true); }, []);
+  const lock = useCallback(() => {
+    holders.current += 1;
+    if (holders.current === 1) {
+      parent.lock();
+      setLocked(true);
+    }
+  }, [parent]);
   const unlock = useCallback(() => {
-    holders.current = Math.max(0, holders.current - 1);
-    if (holders.current === 0) setLocked(false);
-  }, []);
+    if (holders.current === 0) return;
+    holders.current -= 1;
+    if (holders.current === 0) {
+      parent.unlock();
+      setLocked(false);
+    }
+  }, [parent]);
+  useEffect(() => () => {
+    if (holders.current > 0) {
+      holders.current = 0;
+      parent.unlock();
+    }
+  }, [parent]);
   const value = useMemo(() => ({ lock, unlock }), [lock, unlock]);
   return (
     <ScrollLockContext.Provider value={value}>
