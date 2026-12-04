@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { WebView } from 'react-native-webview';
 import { getMapProvider, MapProvider } from '../services/MapProviderService';
@@ -8,21 +8,27 @@ import { TILE_CACHE_DIR_URI } from '../services/TileCache';
 import { LEAFLET_STYLE_TAG, LEAFLET_INJECT_JS } from '../services/leafletInline';
 import { mapWebViewFileProps, writeMapPage } from '../services/mapWebView';
 import { RouteCoordinate } from '../services/RoutePointFilter';
+import type { RouteMapWaypoint } from '../services/RouteGpxParser';
+import { ROUTE_MARKER_SCRIPT, ROUTE_MARKER_STYLES } from '../services/RouteMapMarkers';
+import { t } from '../i18n';
 import { useV3Theme } from '../theme/v3';
 import { useScrollLock } from './ScrollLock';
 import { TRACK_COLOR } from '../services/MapTile';
 import { MapSlopeControl } from './MapSlopeControl';
 import type { TrackPosition } from '../services/TrackSlope';
+import Icon from './ui/Icon';
 
 function mapHtml(provider: MapProvider) {
   return `<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 ${LEAFLET_STYLE_TAG}
 <script>${LEAFLET_INJECT_JS}</script>
-<style>html,body,#map{height:100%;width:100%;margin:0;background:#222934}#map{touch-action:none}</style>
+<style>html,body,#map{height:100%;width:100%;margin:0;background:#222934}#map{touch-action:none}
+${ROUTE_MARKER_STYLES}</style>
 </head><body><div id="map"></div><script>
 const map = L.map('map', { zoomControl: false, doubleClickZoom: false });
 ${mapTileLayersJs(provider, TILE_CACHE_DIR_URI)}
+${ROUTE_MARKER_SCRIPT}
 const original = L.layerGroup().addTo(map);
 const overlay = L.polyline([], { color: '#FFFFFF', weight: 1.6, interactive: false }).addTo(map);
 let bounds, cursor, points = [];
@@ -99,12 +105,16 @@ map.on('dblclick', event => {
 
 const coords = (points: RouteCoordinate[]) => points.map(point => [point.lat, point.lon]);
 
-export function RouteImportMap({ points, colors, casing, filtered, cursor, height = 280, slopeEnabled = true, onSlopeChange }: {
+export function RouteImportMap({
+  points, colors, casing, filtered, cursor, waypoints, location, height = 280, slopeEnabled = true, onSlopeChange,
+}: {
   points: RouteCoordinate[];
   colors: string[] | null;
   casing: string;
   filtered?: RouteCoordinate[] | null;
   cursor?: TrackPosition | null;
+  waypoints?: RouteMapWaypoint[];
+  location?: Pick<RouteCoordinate, 'lat' | 'lon'> | null;
   height?: number;
   slopeEnabled?: boolean;
   onSlopeChange?: (enabled: boolean) => void;
@@ -115,6 +125,9 @@ export function RouteImportMap({ points, colors, casing, filtered, cursor, heigh
   const web = useRef<WebView>(null);
   const [uri, setUri] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const [waypointLabelsVisible, setWaypointLabelsVisible] = useState(true);
+  const showRouteMarkers = waypoints !== undefined;
+  const hasWaypointLabels = waypoints?.some(waypoint => !!waypoint.name) ?? false;
   const source = useMemo(() => uri ? { uri } : null, [uri]);
 
   const unlock = useCallback(() => {
@@ -132,9 +145,14 @@ export function RouteImportMap({ points, colors, casing, filtered, cursor, heigh
 
   useEffect(() => {
     if (ready) {
-      web.current?.injectJavaScript(`window.setImportedRoute(${JSON.stringify(coords(points))});true;`);
+      const positions = JSON.stringify(coords(points));
+      const edgePoints = points.length > 1 ? coords([points[0], points[points.length - 1]]) : [];
+      const endpoints = showRouteMarkers
+        ? `window.setRouteEndpoints(${JSON.stringify(edgePoints)},${JSON.stringify(t.routeStartMarker)},${JSON.stringify(t.routeFinishMarker)});`
+        : '';
+      web.current?.injectJavaScript(`window.setImportedRoute(${positions});${endpoints}true;`);
     }
-  }, [ready, points]);
+  }, [ready, points, showRouteMarkers]);
 
   useEffect(() => {
     if (ready) web.current?.injectJavaScript(`window.colorImportedRoute(${JSON.stringify(colors)},${JSON.stringify(casing)});true;`);
@@ -147,6 +165,21 @@ export function RouteImportMap({ points, colors, casing, filtered, cursor, heigh
   useEffect(() => {
     if (ready) web.current?.injectJavaScript(`window.setRouteCursor(${JSON.stringify(cursor ? [cursor.lat, cursor.lon] : null)});true;`);
   }, [ready, cursor, points, filtered]);
+
+  useEffect(() => {
+    if (ready && waypoints) web.current?.injectJavaScript(`window.setRouteWaypoints(${JSON.stringify(waypoints)});true;`);
+  }, [ready, waypoints]);
+
+  useEffect(() => {
+    if (ready && showRouteMarkers) web.current?.injectJavaScript(`window.showRouteWaypointLabels(${waypointLabelsVisible});true;`);
+  }, [ready, showRouteMarkers, waypointLabelsVisible]);
+
+  useEffect(() => {
+    if (ready && showRouteMarkers) {
+      const position = location ? [location.lat, location.lon] : null;
+      web.current?.injectJavaScript(`window.setRouteLocation(${JSON.stringify(position)},${JSON.stringify(t.routeCurrentLocation)});true;`);
+    }
+  }, [ready, showRouteMarkers, location]);
 
   return (
     <View style={[styles.frame, { height, backgroundColor: theme.surface }]}>
@@ -182,6 +215,17 @@ export function RouteImportMap({ points, colors, casing, filtered, cursor, heigh
           </TouchableOpacity>
         ))}
       </View>
+      {showRouteMarkers && (
+        <Pressable
+          accessibilityRole="switch"
+          accessibilityLabel={t.routeShowWaypointLabels}
+          accessibilityState={{ checked: hasWaypointLabels && waypointLabelsVisible, disabled: !hasWaypointLabels || !ready }}
+          disabled={!hasWaypointLabels || !ready}
+          onPress={() => setWaypointLabelsVisible(visible => !visible)}
+          style={[styles.waypointToggle, { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <Icon name="poi" size={20} color={hasWaypointLabels && waypointLabelsVisible ? theme.primary : theme.mutedText} />
+        </Pressable>
+      )}
     </View>
   );
 }
@@ -191,4 +235,8 @@ const styles = StyleSheet.create({
   map: { flex: 1 },
   controls: { position: 'absolute', top: 8, left: 8, gap: 4 },
   control: { width: 36, height: 36, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
+  waypointToggle: {
+    position: 'absolute', left: 8, bottom: 8, width: 44, height: 44,
+    alignItems: 'center', justifyContent: 'center', borderRadius: 7, borderWidth: StyleSheet.hairlineWidth,
+  },
 });

@@ -14,7 +14,8 @@ import {
   LibraryRoute, listLibrary, saveToLibrary, getLibraryGpx, renameLibraryRoute, deleteLibraryRoute, pointsToGpx,
 } from '../services/RouteLibrary';
 import { syncLibrariesNow, syncLibrariesSoon } from '../services/LibrarySyncRun';
-import { WatchRoute, navigationToGpx } from '../services/RouteReader';
+import { type WatchNavigation, type WatchRoute, navigationToGpx } from '../services/RouteReader';
+import { watchWaypointsForMap } from '../services/RouteMerge';
 import { exportRoutesToDownloads } from '../services/ExportAll';
 import { t } from '../i18n';
 import { useV3Theme, v3Spacing, v3Type } from '../theme/v3';
@@ -284,7 +285,15 @@ function RouteContent({ importing, active = true, input }: {
   const [removeNote, setRemoveNote] = useState<{ text: string; tone: 'success' | 'error' } | null>(null);
   const sendBusy = sendState.phase === 'connecting' || sendState.phase === 'writing';
 
-  const [onWatch, setOnWatch] = useState<WatchRoute[] | null>(null);
+  const [watchNavigation, setWatchNavigation] = useState<WatchNavigation | null>(null);
+  const onWatch = watchNavigation?.routes ?? null;
+  function openWatchDetail(route: WatchRoute) {
+    navigation.navigate('RouteDetail', {
+      name: route.name,
+      watchRoute: route,
+      watchWaypoints: watchWaypointsForMap(route, watchNavigation?.waypoints ?? []),
+    });
+  }
   const [onWatchLoading, setOnWatchLoading] = useState(false);
   const [onWatchError, setOnWatchError] = useState<string | undefined>();
   const [exportingIndex, setExportingIndex] = useState<number | null>(null);
@@ -320,14 +329,14 @@ function RouteContent({ importing, active = true, input }: {
   const loadOnWatch = useCallback(async () => {
     const cached = await getCachedNavigation();
     if (cached) {
-      setOnWatch(cached.routes);
+      setWatchNavigation(cached);
     } else {
       setOnWatchLoading(true);
     }
     setOnWatchError(undefined);
     try {
       const nav = await readOnWatchNavigation();
-      setOnWatch(nav.routes);
+      setWatchNavigation(nav);
     } catch (e: any) {
       // A failed background refresh shouldn't blank out a list we already have real,
       // if possibly stale, data for - only surface the error when there's nothing to show.
@@ -646,7 +655,7 @@ function RouteContent({ importing, active = true, input }: {
             {cellW > 0 && sortedOnWatch.map((route, i) => (
               <View key={`${route.name}-${i}`} style={{ width: cellW, gap: 4 }}>
                 <Pressable accessibilityRole="button" accessibilityLabel={route.name}
-                  onPress={() => navigation.navigate('RouteDetail', { name: route.name, watchRoute: route })}>
+                  onPress={() => openWatchDetail(route)}>
                   <View pointerEvents="none" style={{ gap: 4 }}>
                     <TrackPreview points={route.points.map(p => ({ lat: p.latitude, lon: p.longitude }))}
                       height={cellW} trackWidth={2} interactive={false} />
@@ -677,7 +686,7 @@ function RouteContent({ importing, active = true, input }: {
           <View key={`${route.name}-${i}`} style={i > 0 ? styles.onWatchItem : { marginTop: v3Spacing.medium, gap: v3Spacing.small }}>
             <View style={styles.row}>
               <Pressable style={{ flex: 1 }} accessibilityRole="button" accessibilityLabel={route.name}
-                onPress={() => navigation.navigate('RouteDetail', { name: route.name, watchRoute: route })}>
+                onPress={() => openWatchDetail(route)}>
                 <Text style={styles.itemName}>{route.name}</Text>
                 <Text style={styles.itemStats}>
                   {t.routeStats(formatDist(route.distanceM), route.points.length, route.ascentM, route.descentM)}

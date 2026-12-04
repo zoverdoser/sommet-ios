@@ -1,4 +1,5 @@
-import type { WatchNavigation } from './RouteReader';
+import type { WatchNavigation, WatchRoute, WatchWaypoint } from './RouteReader';
+import type { RouteMapWaypoint } from './RouteGpxParser';
 import type { NativeRoute } from '../native/AmbitUsbModule';
 
 // Ambit3 / Traverse route send keeps the routes already on the watch (routes/05, desktop
@@ -33,6 +34,19 @@ export function storedName(name: string): string {
 }
 
 const sameName = (a: string, b: string) => storedName(a) === storedName(b);
+
+export function watchWaypointsForMap(route: WatchRoute, waypoints: WatchWaypoint[]): RouteMapWaypoint[] {
+  const start = route.points[0];
+  const end = route.points[route.points.length - 1];
+  return waypoints.flatMap(waypoint => {
+    if (!waypoint.routeName.trim() || !sameName(waypoint.routeName, route.name)) return [];
+    const { latitude: lat, longitude: lon } = waypoint;
+    const name = waypoint.unnamed ? undefined : waypoint.name.trim() || undefined;
+    const endpoint = /^(start|begin)$/i.test(name ?? '') ? start : /^(end|finish)$/i.test(name ?? '') ? end : undefined;
+    if (endpoint && Math.abs(lat - endpoint.latitude) < 1e-6 && Math.abs(lon - endpoint.longitude) < 1e-6) return [];
+    return [{ lat, lon, name }];
+  });
+}
 
 export function existingRoutesToKeep(nav: WatchNavigation, newName: string, timestampSec: number): NativeRoute[] {
   return nav.routes

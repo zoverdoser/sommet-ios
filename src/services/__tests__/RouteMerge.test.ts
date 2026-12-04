@@ -1,5 +1,5 @@
 import { decodeNavigation, WatchNavigation } from '../RouteReader';
-import { existingRoutesToKeep, mergeRoutes, storedName } from '../RouteMerge';
+import { existingRoutesToKeep, mergeRoutes, storedName, watchWaypointsForMap } from '../RouteMerge';
 import type { NativeRoute } from '../../native/AmbitUsbModule';
 
 // Jest runs on Node; the app's tsconfig has no Node types (the app never touches Node).
@@ -47,6 +47,15 @@ describe('RouteMerge (Ambit3 send keeps existing routes)', () => {
   it('keeps pins in rank order, tied forward so a loop ends on its last point', () => {
     const [cap] = existingRoutesToKeep(nav, 'New one', 0);
     expect(cap.waypoints.map(w => [w.name, w.pointIndex])).toEqual([['Start', 0], ['Left 0.6', 8], ['End', 20]]);
+  });
+
+  it('shows only the selected watch route’s own annotations without synthesized names or endpoints', () => {
+    const markers = watchWaypointsForMap(nav.routes[0], [
+      ...nav.waypoints,
+      { name: 'Waypoint', unnamed: true, routeName: 'Cap Roux', latitude: 43.451, longitude: 6.9 },
+      { name: 'Other route', routeName: 'Dramont', latitude: 43.451, longitude: 6.9 },
+    ]);
+    expect(markers.map(marker => marker.name)).toEqual(['Left 0.6', undefined]);
   });
 
   it('gives a route without pins a Start/End pair, so the watch shows it', () => {

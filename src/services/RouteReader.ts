@@ -83,6 +83,7 @@ export interface WatchRoute {
 
 export interface WatchWaypoint {
   name: string;
+  unnamed?: boolean;
   routeName: string;
   latitude: number;
   longitude: number;
@@ -185,7 +186,10 @@ export function decodeNavigation(waypointsB64: string, routesB64: string, requir
       const routeName = readNulString(wRegion, off + 24 + shift, 16);
       // Tail = the last 12 bytes: u16 magic, month, day, hour, minute, second, rank, type, pad.
       const rank = wRegion[off + wsize - 12 + 7];
-      waypoints.push({ name: name || 'Waypoint', routeName, latitude, longitude, rank });
+      waypoints.push({
+        name: name || 'Waypoint', routeName, latitude, longitude, rank,
+        ...(!name.trim() ? { unnamed: true } : {}),
+      });
     }
   }
 

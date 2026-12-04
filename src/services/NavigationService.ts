@@ -6,7 +6,7 @@ import { writeKeepingPois } from './PoiKeeper';
 import { saveWatchBackup } from './WatchBackup';
 import { ROUTE_REGION_ADDR, POINTS_OFFSET, parseHead, parseRoutes } from './LegacyRoute';
 import { isAmbit12 } from './AmbitSettingsService';
-import { parseRouteGpx, nearestPointIndex, RoutePoint } from './RouteGpxParser';
+import { parseRouteGpx, nearestPointIndex, RoutePoint, type RouteMapWaypoint } from './RouteGpxParser';
 import { simplifyRoute } from './RouteSimplify';
 import { routeElevationM } from './RouteClimb';
 import {
@@ -129,8 +129,9 @@ export async function readRouteGpx(stagedPath: string): Promise<{ xml: string; n
 }
 
 /** Parse the full track for display and optional point filtering. */
-export function routeForPreview(xml: string, fallbackName: string): PendingRoute {
-  const parsed = parseRouteGpx(xml, fallbackName);
+export function routeForPreview(xml: string, fallbackName: string, includeMapWaypoints = false):
+    PendingRoute & { mapWaypoints?: RouteMapWaypoint[] } {
+  const parsed = parseRouteGpx(xml, fallbackName, includeMapWaypoints);
   return {
     name: parsed.name,
     points: parsed.points.map(p => ({ lat: p.latitude, lon: p.longitude, alt: p.elevation })),
@@ -140,6 +141,7 @@ export function routeForPreview(xml: string, fallbackName: string): PendingRoute
     })),
     ...computeDistanceAscentDescent(parsed.points),
     timestampSec: Math.floor(Date.now() / 1000),
+    mapWaypoints: parsed.mapWaypoints,
   };
 }
 

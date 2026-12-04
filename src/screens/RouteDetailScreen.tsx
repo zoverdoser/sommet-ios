@@ -1,21 +1,59 @@
-import React, { useEffect, useMemo, useState } from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
-import { RouteProp, useRoute } from '@react-navigation/native';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { ActivityIndicator, AppState, StyleSheet, View } from 'react-native';
+import { RouteProp, useFocusEffect, useRoute } from '@react-navigation/native';
 import type { RootStackParamList } from '../../App';
 import { CompactMetricGrid, CompactMetric } from '../components/CompactMetricGrid';
 import { LockableScrollView } from '../components/ScrollLock';
 import { RouteMapProfile } from '../components/RouteMapProfile';
 import { StatusNote } from '../components/ui/primitives';
 import { t } from '../i18n';
+import { currentPlace, type DevicePlace } from '../services/DeviceLocation';
 import { PendingRoute, routeForPreview } from '../services/NavigationService';
+import type { RouteMapWaypoint } from '../services/RouteGpxParser';
 import { getLibraryGpx } from '../services/RouteLibrary';
 import type { WatchRoute } from '../services/RouteReader';
 import { useV3Theme } from '../theme/v3';
 
 export type RouteDetailParams = { name: string } & (
-  { libraryId: string; watchRoute?: never } | { watchRoute: WatchRoute; libraryId?: never }
+  { libraryId: string; watchRoute?: never; watchWaypoints?: never } |
+  { watchRoute: WatchRoute; watchWaypoints?: RouteMapWaypoint[]; libraryId?: never }
 );
-type Detail = Pick<PendingRoute, 'points' | 'distanceM' | 'ascentM' | 'descentM'>;
+type Detail = Pick<PendingRoute, 'points' | 'distanceM' | 'ascentM' | 'descentM'> & {
+  mapWaypoints?: RouteMapWaypoint[];
+};
+const NO_WAYPOINTS: RouteMapWaypoint[] = [];
+
+function useRouteLocation(enabled: boolean) {
+  const [location, setLocation] = useState<DevicePlace | null>(null);
+  useFocusEffect(useCallback(() => {
+    if (!enabled) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let generation = 0;
+    async function refresh(request: number) {
+      const place = await currentPlace(10000).catch(() => null);
+      if (request !== generation) return;
+      setLocation(place);
+      timer = setTimeout(() => { void refresh(request); }, 8000);
+    }
+    function stop() {
+      generation++;
+      if (timer !== undefined) clearTimeout(timer);
+    }
+    function onAppState(state: typeof AppState.currentState) {
+      stop();
+      if (state === 'active' || state == null) void refresh(generation);
+      else setLocation(null);
+    }
+    const subscription = AppState.addEventListener('change', onAppState);
+    onAppState(AppState.currentState);
+    return () => {
+      subscription.remove();
+      stop();
+      setLocation(null);
+    };
+  }, [enabled]));
+  return location;
+}
 
 export default function RouteDetailScreen() {
   const { params } = useRoute<RouteProp<RootStackParamList, 'RouteDetail'>>();
@@ -30,14 +68,16 @@ export default function RouteDetailScreen() {
     setError('');
     setLibraryRoute(null);
     getLibraryGpx(params.libraryId).then(xml => {
-      if (active) setLibraryRoute(routeForPreview(xml, params.name));
+      if (active) setLibraryRoute(routeForPreview(xml, params.name, true));
     }).catch(e => { if (active) setError(e?.message ?? t.unknownError); });
     return () => { active = false; };
   }, [params.libraryId, params.name]);
 
   const detail = useMemo<Detail | null>(() => watch ? {
     ...watch, points: watch.points.map(point => ({ lat: point.latitude, lon: point.longitude, alt: point.altitude })),
-  } : libraryRoute, [watch, libraryRoute]);
+    mapWaypoints: params.watchWaypoints,
+  } : libraryRoute, [watch, libraryRoute, params.watchWaypoints]);
+  const location = useRouteLocation((detail?.points.length ?? 0) > 1);
 
   if (!detail) return <View style={styles.loading}>
     {error ? <StatusNote tone="error" text={error} /> : <ActivityIndicator color={theme.primary} />}
@@ -53,7 +93,7 @@ export default function RouteDetailScreen() {
   }
 
   return <LockableScrollView contentContainerStyle={styles.content}>
-    {detail.points.length > 1 && <RouteMapProfile points={detail.points} />}
+    {detail.points.length > 1 && <RouteMapProfile points={detail.points} waypoints={detail.mapWaypoints ?? NO_WAYPOINTS} location={location} />}
     <CompactMetricGrid metrics={metrics} />
   </LockableScrollView>;
 }

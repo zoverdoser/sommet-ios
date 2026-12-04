@@ -29,13 +29,20 @@ export interface RouteWaypoint extends LatLon {
   elevation?: number;
 }
 
+export interface RouteMapWaypoint {
+  lat: number;
+  lon: number;
+  name?: string;
+}
+
 export interface ParsedRoute {
   name: string;
   points: RoutePoint[];
   waypoints: RouteWaypoint[]; // always >= 1 by the time this returns
+  mapWaypoints?: RouteMapWaypoint[];
 }
 
-const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_' });
+const parser = new XMLParser({ ignoreAttributes: false, attributeNamePrefix: '@_', parseTagValue: false });
 
 function toArray<T>(v: T | T[] | undefined): T[] {
   if (v === undefined) return [];
@@ -51,32 +58,31 @@ function parsePoint(p: any): RoutePoint | null {
   return { latitude, longitude, elevation: elevation !== null && !Number.isNaN(elevation) ? elevation : null };
 }
 
-export function parseRouteGpx(gpxXml: string, fallbackName: string): ParsedRoute {
+function mapWaypointsForGpx(standalone: any[], trackPoints: any[]): RouteMapWaypoint[] {
+  const markers = new Map<string, RouteMapWaypoint>();
+  for (const raw of [...standalone, ...trackPoints.filter(point => typeof point?.name === 'string' && point.name.trim())]) {
+    if (/^(begin|start|end|finish)$/i.test(String(raw?.type ?? '').trim())) continue;
+    const point = parsePoint(raw);
+    if (!point || Math.abs(point.latitude) > 90 || Math.abs(point.longitude) > 180) continue;
+    const name = typeof raw.name === 'string' ? raw.name.trim() : '';
+    const marker = { lat: point.latitude, lon: point.longitude, ...(name ? { name } : {}) };
+    markers.set(JSON.stringify(marker), marker);
+  }
+  return [...markers.values()];
+}
+
+export function parseRouteGpx(gpxXml: string, fallbackName: string, includeMapWaypoints = false): ParsedRoute {
   const obj = parser.parse(gpxXml);
   const gpx = obj?.gpx;
   if (!gpx) throw new Error('Invalid GPX file');
 
   // ── Route points: <rte><rtept> first, <trk><trkseg><trkpt> as fallback ──
-  let points: RoutePoint[] = [];
   const routes = toArray(gpx.rte);
-  if (routes.length > 0) {
-    for (const rte of routes) {
-      for (const raw of toArray(rte.rtept)) {
-        const pt = parsePoint(raw);
-        if (pt) points.push(pt);
-      }
-    }
-  }
+  let rawPoints = routes.flatMap(rte => toArray(rte.rtept));
+  let points = rawPoints.map(parsePoint).filter((p): p is RoutePoint => p !== null);
   if (points.length === 0) {
-    const tracks = toArray(gpx.trk);
-    for (const trk of tracks) {
-      for (const seg of toArray(trk.trkseg)) {
-        for (const raw of toArray(seg.trkpt)) {
-          const pt = parsePoint(raw);
-          if (pt) points.push(pt);
-        }
-      }
-    }
+    rawPoints = toArray(gpx.trk).flatMap(trk => toArray(trk.trkseg).flatMap(seg => toArray(seg.trkpt)));
+    points = rawPoints.map(parsePoint).filter((p): p is RoutePoint => p !== null);
   }
   if (points.length < 2) {
     throw new Error('No route points found in this GPX (neither <rte> nor <trk>)');
@@ -109,7 +115,10 @@ export function parseRouteGpx(gpxXml: string, fallbackName: string): ParsedRoute
     gpx.metadata?.name ?? routes[0]?.name ?? gpx.trk?.name ?? fallbackName
   ).trim() || fallbackName;
 
-  return { name, points, waypoints };
+  return {
+    name, points, waypoints,
+    ...(includeMapWaypoints ? { mapWaypoints: mapWaypointsForGpx(rawWaypoints, rawPoints) } : {}),
+  };
 }
 
 /**

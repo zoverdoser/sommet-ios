@@ -2,15 +2,18 @@ import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { TRACK_COLOR } from '../services/MapTile';
 import type { RouteCoordinate } from '../services/RoutePointFilter';
+import type { RouteMapWaypoint } from '../services/RouteGpxParser';
 import { activityTrackPalette, routeElevationSamples, slopeBands, trackBandColor, TrackPosition } from '../services/TrackSlope';
 import { useThemeMode } from '../theme/ThemeModeContext';
 import { useV3Theme } from '../theme/v3';
 import { RouteElevationProfile } from './RouteElevationProfile';
 import { RouteImportMap } from './RouteImportMap';
 
-export function RouteMapProfile({ points, filtered, flushMap = false, showSlopeControl = false }: {
+export function RouteMapProfile({ points, filtered, waypoints, location, flushMap = false, showSlopeControl = false }: {
   points: RouteCoordinate[];
   filtered?: RouteCoordinate[] | null;
+  waypoints?: RouteMapWaypoint[];
+  location?: Pick<RouteCoordinate, 'lat' | 'lon'> | null;
   flushMap?: boolean;
   showSlopeControl?: boolean;
 }) {
@@ -28,6 +31,7 @@ export function RouteMapProfile({ points, filtered, flushMap = false, showSlopeC
   return <View style={{ gap: 8 }}>
     <View style={flushMap ? { marginHorizontal: -12 } : undefined}>
       <RouteImportMap points={points} filtered={filtered} cursor={cursor} colors={showSlope ? colors : null} casing={palette.casing}
+        waypoints={waypoints} location={location}
         slopeEnabled={showSlope} onSlopeChange={showSlopeControl && bands.bands.some(band => band != null) ? setShowSlope : undefined} />
     </View>
     <RouteElevationProfile samples={samples} onSelect={setCursor} />
