@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Pressable, StyleSheet, Text, TouchableOpacity, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import { WebView } from 'react-native-webview';
 import { getMapProvider, MapProvider } from '../services/MapProviderService';
@@ -18,13 +18,21 @@ import { MapSlopeControl } from './MapSlopeControl';
 import type { TrackPosition } from '../services/TrackSlope';
 import Icon from './ui/Icon';
 
-function mapHtml(provider: MapProvider) {
+const COMPACT_LAYER_STYLES = `
+.leaflet-top.leaflet-right .leaflet-control-layers { margin: 8px 8px 0 0; }
+.leaflet-control-layers-expanded { padding: 2px 5px; font-size: 10px; border-radius: 6px; }
+.leaflet-control-layers label { display: flex; align-items: center; gap: 3px; min-height: 19px; }
+.leaflet-control-layers-selector { position: static; width: 11px; height: 11px; margin: 0; }
+`;
+
+function mapHtml(provider: MapProvider, compactControls: boolean) {
   return `<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 ${LEAFLET_STYLE_TAG}
 <script>${LEAFLET_INJECT_JS}</script>
 <style>html,body,#map{height:100%;width:100%;margin:0;background:#222934}#map{touch-action:none}
-${ROUTE_MARKER_STYLES}</style>
+${ROUTE_MARKER_STYLES}
+${compactControls ? COMPACT_LAYER_STYLES : ''}</style>
 </head><body><div id="map"></div><script>
 const map = L.map('map', { zoomControl: false, doubleClickZoom: false });
 ${mapTileLayersJs(provider, TILE_CACHE_DIR_URI)}
@@ -106,7 +114,7 @@ map.on('dblclick', event => {
 const coords = (points: RouteCoordinate[]) => points.map(point => [point.lat, point.lon]);
 
 export function RouteImportMap({
-  points, colors, casing, filtered, cursor, waypoints, location, height = 280, slopeEnabled = true, onSlopeChange,
+  points, colors, casing, filtered, cursor, waypoints, location, style, compactControls = false, slopeEnabled = true, onSlopeChange,
 }: {
   points: RouteCoordinate[];
   colors: string[] | null;
@@ -115,7 +123,8 @@ export function RouteImportMap({
   cursor?: TrackPosition | null;
   waypoints?: RouteMapWaypoint[];
   location?: Pick<RouteCoordinate, 'lat' | 'lon'> | null;
-  height?: number;
+  style?: StyleProp<ViewStyle>;
+  compactControls?: boolean;
   slopeEnabled?: boolean;
   onSlopeChange?: (enabled: boolean) => void;
 }) {
@@ -138,10 +147,11 @@ export function RouteImportMap({
   }, [lock]);
   useFocusEffect(useCallback(() => {
     let active = true;
-    getMapProvider().then(provider => writeMapPage(mapHtml(provider), `sommet_route_import_${provider}.html`))
+    const page = compactControls ? 'detail' : 'import';
+    getMapProvider().then(provider => writeMapPage(mapHtml(provider, compactControls), `sommet_route_${page}_${provider}.html`))
       .then(next => { if (active) setUri(next); }).catch(() => {});
     return () => { active = false; unlock(); };
-  }, [unlock]));
+  }, [compactControls, unlock]));
 
   useEffect(() => {
     if (ready) {
@@ -182,7 +192,7 @@ export function RouteImportMap({
   }, [ready, showRouteMarkers, location]);
 
   return (
-    <View style={[styles.frame, { height, backgroundColor: theme.surface }]}>
+    <View style={[styles.frame, { backgroundColor: theme.surface }, style]}>
       {source && <WebView
         ref={web}
         source={source}
@@ -202,7 +212,7 @@ export function RouteImportMap({
         onError={unlock}
       />}
       {onSlopeChange && <MapSlopeControl value={slopeEnabled} onValueChange={onSlopeChange} />}
-      <View style={styles.controls}>
+      <View style={[styles.controls, compactControls && styles.compactControls]}>
         {[
           { label: 'Zoom in', text: '+', script: 'window.zoomImportedRoute(1)' },
           { label: 'Zoom out', text: '−', script: 'window.zoomImportedRoute(-1)' },
@@ -210,8 +220,12 @@ export function RouteImportMap({
         ].map(control => (
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={control.label} key={control.label}
             onPress={() => web.current?.injectJavaScript(`${control.script};true;`)}
-            style={[styles.control, { backgroundColor: theme.card }]}>
-            <Text style={{ color: theme.text, fontWeight: '700', fontSize: control.text === 'All' ? 12 : 20 }}>{control.text}</Text>
+            style={compactControls && styles.compactZoomTarget}>
+            <View style={[styles.control, compactControls && styles.compactControl, { backgroundColor: theme.card }]}>
+              <Text style={{ color: theme.text, fontWeight: '700', fontSize: (control.text === 'All' ? 12 : 20) * (compactControls ? 0.85 : 1) }}>
+                {control.text}
+              </Text>
+            </View>
           </TouchableOpacity>
         ))}
       </View>
@@ -221,9 +235,12 @@ export function RouteImportMap({
           accessibilityLabel={t.routeShowWaypointLabels}
           accessibilityState={{ checked: hasWaypointLabels && waypointLabelsVisible, disabled: !hasWaypointLabels || !ready }}
           disabled={!hasWaypointLabels || !ready}
+          hitSlop={compactControls ? 7 : undefined}
           onPress={() => setWaypointLabelsVisible(visible => !visible)}
-          style={[styles.waypointToggle, { backgroundColor: theme.card, borderColor: theme.border }]}>
-          <Icon name="poi" size={20} color={hasWaypointLabels && waypointLabelsVisible ? theme.primary : theme.mutedText} />
+          style={[styles.waypointToggle, compactControls && styles.compactWaypointToggle,
+            { backgroundColor: theme.card, borderColor: theme.border }]}>
+          <Icon name="poi" size={compactControls ? 16 : 20}
+            color={hasWaypointLabels && waypointLabelsVisible ? theme.primary : theme.mutedText} />
         </Pressable>
       )}
     </View>
@@ -231,12 +248,16 @@ export function RouteImportMap({
 }
 
 const styles = StyleSheet.create({
-  frame: { overflow: 'hidden' },
+  frame: { height: 280, overflow: 'hidden' },
   map: { flex: 1 },
   controls: { position: 'absolute', top: 8, left: 8, gap: 4 },
+  compactControls: { top: 4, left: 4, gap: 0 },
   control: { width: 36, height: 36, borderRadius: 7, alignItems: 'center', justifyContent: 'center' },
+  compactZoomTarget: { width: 36, height: 36, alignItems: 'center', justifyContent: 'center' },
+  compactControl: { width: 28, height: 28, borderRadius: 6 },
   waypointToggle: {
     position: 'absolute', left: 8, bottom: 8, width: 44, height: 44,
     alignItems: 'center', justifyContent: 'center', borderRadius: 7, borderWidth: StyleSheet.hairlineWidth,
   },
+  compactWaypointToggle: { width: 30, height: 30, borderRadius: 6 },
 });

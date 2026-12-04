@@ -65,7 +65,7 @@ import { ActionTile, Button, StatusLine, StatusChip, StatusNote } from '../compo
 // v3.0 UI port (2026-08-09, "go all the way to the new theming") - the whole screen (not
 // just the connected dashboard) is on the v3 palette now; tokens.ts/useTheme() aren't
 // imported here anymore at all.
-import { useV3Theme } from '../theme/v3';
+import { useV3Theme, v3Spacing } from '../theme/v3';
 import { Card } from '../components/ui/Card';
 import { TrackPreview } from '../components/TrackPreview';
 import { LockableScrollView } from '../components/ScrollLock';
@@ -1204,8 +1204,8 @@ export default function HomeScreen() {
     <LockableScrollView
       style={styles.scroll}
       contentContainerStyle={[styles.scrollContent, {
-        paddingLeft: 20 + insets.left,
-        paddingRight: 20 + insets.right,
+        paddingLeft: v3Spacing.page + insets.left,
+        paddingRight: v3Spacing.page + insets.right,
         paddingBottom: Math.max(24, insets.bottom + 12),
       }]}
       showsVerticalScrollIndicator={false}
@@ -1219,7 +1219,8 @@ export default function HomeScreen() {
           activeOpacity={0.8}
           onPress={() => navigation.navigate('Gear')}
           style={{
-            flexDirection: 'row', alignItems: 'center', gap: 8, marginHorizontal: 16, marginBottom: 8,
+            width: '100%', maxWidth: roomy ? 960 : CONTENT_MAX_WIDTH,
+            flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8,
             paddingVertical: 10, paddingHorizontal: 14, borderRadius: 10, borderWidth: 1,
             backgroundColor: (gearAlerts.due > 0 ? theme.error : theme.warning) + '14',
             borderColor: (gearAlerts.due > 0 ? theme.error : theme.warning) + '80',

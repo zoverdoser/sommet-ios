@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useExperimental } from '../config/ExperimentalContext';
-import { View, Text, StyleSheet, Alert, ScrollView, TouchableOpacity, Pressable, Linking, useWindowDimensions, TextInput } from 'react-native';
+import { View, Text, StyleSheet, Alert, ScrollView, TouchableOpacity, Pressable, Linking, useWindowDimensions, TextInput, type LayoutChangeEvent } from 'react-native';
 import { AdaptiveModal as Modal } from '../components/ui/AdaptiveModal';
 import { useFocusEffect, useRoute, useNavigation } from '@react-navigation/native';
 import type { RouteProp } from '@react-navigation/native';
@@ -36,6 +36,10 @@ import { sendRouteToBryton } from '../services/BrytonTrack';
 import { getKnownMagene, type KnownMagene } from '../services/MageneStore';
 import { sendRoute as sendRouteToMagene } from '../services/MageneRoute';
 import { connectedEdge, sendEdgeCourse } from '../services/Edge500Usb';
+
+const ROUTE_CARD_PADDING = 12;
+const ROUTE_GRID_GAP = v3Spacing.small;
+const ROUTE_GRID_MIN_CARD_WIDTH = 144;
 
 type SavedRouteName = Pick<LibraryRoute, 'id' | 'name'>;
 
@@ -305,19 +309,20 @@ function RouteContent({ importing, active = true, input }: {
   function changeViewMode(m: ViewMode) { setViewMode(m); persistViewMode('routes', m); }
   // Map view: square cards side by side (André, 2026-11-22, as on the desktop: "more square
   // maps, and do like the activities do...little squares"); it was one full-width map strip
-  // per route. As many squares as fit at 140 wide (two on a phone), widened to fill the row.
+  // per route. Use two wide columns on a phone and more where the grid is wider.
   // A card has room for one button; the rest of its actions are behind ⋯.
-  const GRID_GAP = v3Spacing.medium;
   const [gridW, setGridW] = useState(0);
-  const perRow = Math.max(1, Math.floor((gridW + GRID_GAP) / (140 + GRID_GAP)));
-  const cellW = gridW > 0 ? Math.floor((gridW - GRID_GAP * (perRow - 1)) / perRow) : 0;
-  const onGridLayout = (e: { nativeEvent: { layout: { width: number } } }) => {
-    const w = Math.round(e.nativeEvent.layout.width);
-    if (w !== gridW) setGridW(w);
+  const perRow = Math.max(1, Math.floor((gridW + ROUTE_GRID_GAP) / (ROUTE_GRID_MIN_CARD_WIDTH + ROUTE_GRID_GAP)));
+  // Leave a fraction of a pixel for Yoga's flex-wrap comparison at fractional widths.
+  const cellW = gridW > 0 ? (gridW - ROUTE_GRID_GAP * (perRow - 1)) / perRow - 0.01 : 0;
+  const onGridLayout = ({ nativeEvent }: LayoutChangeEvent) => {
+    setGridW(nativeEvent.layout.width);
   };
   const sortedOnWatch = onWatch
     ? sortItems(onWatch.map(r => ({ r, name: r.name, distanceM: r.distanceM, ascentM: r.ascentM })), sortKey).map(x => x.r)
     : null;
+  const showLibraryGrid = source === 1 && viewMode === 'map' && library.length > 0;
+  const showWatchGrid = source === 0 && watchHere && viewMode === 'map' && !onWatchLoading && !!sortedOnWatch?.length;
 
   // Real, 2026-08-10 ("it is not upon the watch to give you that, is on the app to store
   // the activities, so they can load almost immediately and just refresh what is new") -
@@ -477,7 +482,8 @@ function RouteContent({ importing, active = true, input }: {
   }
 
   return (
-    <LockableScrollView ref={scrollRef} style={styles.root} contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.content}>
+    <LockableScrollView ref={scrollRef} style={styles.root} contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={styles.content}>
 
       {importing && <>
       {/* Route-planner help dialog - the tools that produce a GPX this screen can import.
@@ -530,7 +536,7 @@ function RouteContent({ importing, active = true, input }: {
 
         {preview && pending && (
           <View style={{ marginTop: v3Spacing.medium, gap: v3Spacing.small }}>
-            <RouteMapProfile key={preview.key} points={pending.points} filtered={filtered} flushMap showSlopeControl />
+            <RouteMapProfile key={preview.key} layout="import" points={pending.points} filtered={filtered} />
             <View style={styles.row}>
               <Text style={[styles.itemName, styles.previewName]}>{pending.name}</Text>
               <Button label={t.routeRename} variant="text" grow={false} loading={savingName}
@@ -568,7 +574,7 @@ function RouteContent({ importing, active = true, input }: {
       </>}
       {!importing && <>
       {/* ── One source at a time: the watch or the Library (desktop's drop-down) ── */}
-      <Card style={{ width: '100%' }}>
+      <Card padding={ROUTE_CARD_PADDING} style={styles.routeCard}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
           {watchHere
             ? <Dropdown value={source} onSelect={setSource}
@@ -589,7 +595,7 @@ function RouteContent({ importing, active = true, input }: {
           <EmptyState icon="route" title={t.routeLibraryEmptyTitle} text={t.routeLibraryEmptyText}
             actionLabel={t.routeImportTitle} onAction={() => navigation.navigate('RouteImport')} />
         )}
-        {source === 1 && viewMode === 'map' && library.length > 0 && (
+        {showLibraryGrid && (
           <View onLayout={onGridLayout} style={styles.grid}>
             {cellW > 0 && library.map(r => (
               <View key={r.id} style={{ width: cellW, gap: 4 }}>
@@ -649,7 +655,7 @@ function RouteContent({ importing, active = true, input }: {
           <SortBar keys={sortKeysFor('routes')} value={sortKey} onChange={setSortKey} />
         )}
 
-        {!onWatchLoading && sortedOnWatch && viewMode === 'map' && sortedOnWatch.length > 0 && (
+        {showWatchGrid && sortedOnWatch && (
           <View onLayout={onGridLayout} style={styles.grid}>
             {cellW > 0 && sortedOnWatch.map((route, i) => (
               <View key={`${route.name}-${i}`} style={{ width: cellW, gap: 4 }}>
@@ -733,6 +739,7 @@ function RouteContent({ importing, active = true, input }: {
 const createStyles = (t: ReturnType<typeof useV3Theme>) => StyleSheet.create({
   root: { flex: 1, backgroundColor: t.background },
   content: { width: '100%', maxWidth: 850, alignSelf: 'center', padding: v3Spacing.page, gap: 10 },
+  routeCard: { width: '100%' },
   cardTitle: { fontSize: v3Type.heading, fontWeight: '700', color: t.text },
   // "little i" info badge next to the title (matches desktop's RoutesPage).
   infoBadge: {
@@ -761,7 +768,7 @@ const createStyles = (t: ReturnType<typeof useV3Theme>) => StyleSheet.create({
   row: { flexDirection: 'row', alignItems: 'center', gap: v3Spacing.small },
   itemName: { flexShrink: 1, fontSize: v3Type.subtitle, fontWeight: '700', color: t.text },
   previewName: { flex: 1 },
-  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 10 },
+  grid: { flexDirection: 'row', flexWrap: 'wrap', gap: ROUTE_GRID_GAP, marginHorizontal: -ROUTE_CARD_PADDING, marginTop: 10 },
   cardButton: { paddingVertical: 6, paddingHorizontal: 10 },
   itemStats: { fontSize: v3Type.label, color: t.mutedText, marginTop: 3, fontVariant: ['tabular-nums'] },
   exportAllLink: { fontSize: v3Type.label, color: t.primary, fontWeight: '600' },
