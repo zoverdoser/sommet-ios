@@ -1,13 +1,15 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, TextInput, TextInputProps, Pressable, Switch, StyleSheet, TouchableOpacity, ActivityIndicator, ViewStyle,
-  useWindowDimensions, ScrollView, Animated, Easing, StyleProp,
+  useWindowDimensions, ScrollView, Animated, Easing, StyleProp, Platform, requireNativeComponent,
+  type ColorValue, type NativeSyntheticEvent, type ViewProps,
 } from 'react-native';
 import { AdaptiveModal as Modal } from './AdaptiveModal';
 import { useV3Theme, v3Radius, v3Spacing, v3Type } from '../../theme/v3';
 import { Card } from './Card';
 import Icon, { IconName } from './Icon';
 import { useReducedMotion, useVisibilityMotion } from '../../theme/motion';
+import { useThemeMode } from '../../theme/ThemeModeContext';
 
 // ── Section — a Card with an optional title/description ────────────────────
 export function Section({
@@ -104,38 +106,66 @@ export function Toggle({ value, onValueChange, disabled, accessibilityLabel }: {
   );
 }
 
-// ── Dropdown — a value picker matching desktop's RoundedComboBox.qml ───────
-// 2026-08-16 (André: "on desktop we have dropdown menus"). SuuntoLink (and desktop, off the
-// same tools/settings_write.py AMBIT3_DISPLAY table) shows a settings field with a long list
-// of choices - Language, GPS position format, Backlight mode - as a dropdown, not the chip
-// row Android was rendering for every enum. Styled after RoundedComboBox.qml: a card-surfaced
-// box with a 1px Theme.mutedText border, the current label + a chevron, opening a bordered
-// card menu whose selected row is tinted 12% Theme.primary (the popup highlight desktop uses,
-// Qt.alpha(Theme.primary, 0.12); '1F' is 12% in React Native's #RRGGBBAA).
+// ── Dropdown ────────────────────────────────────────────────────────────────
+type DropdownChoice = { value: number; label: string };
+type PullDownButtonProps = ViewProps & {
+  choices: DropdownChoice[];
+  selectedValue: number;
+  label: string;
+  enabled: boolean;
+  foregroundColor: ColorValue;
+  darkAppearance: boolean;
+  onChoiceSelect: (event: NativeSyntheticEvent<{ value: number }>) => void;
+};
+const NativePullDownButton = Platform.OS === 'ios'
+  ? requireNativeComponent<PullDownButtonProps>('SommetPullDownButton')
+  : null;
+
 export function Dropdown({
   value, choices, onSelect, disabled,
 }: {
   value: number;
-  choices: { value: number; label: string }[];
+  choices: DropdownChoice[];
   onSelect: (v: number) => void;
   disabled?: boolean;
 }) {
   const t = useV3Theme();
+  const { isDark } = useThemeMode();
   const [open, setOpen] = useState(false);
+  const inactive = disabled || choices.length === 0;
   const current = choices.find(c => c.value === value)?.label ?? String(value);
+
+  const controlStyle: ViewStyle = {
+    minWidth: 130, maxWidth: 210, flexShrink: 1, minHeight: 44,
+    backgroundColor: t.cardNested, borderColor: t.border, borderWidth: StyleSheet.hairlineWidth,
+    borderRadius: v3Radius.card,
+  };
+
+  if (NativePullDownButton) {
+    return <NativePullDownButton
+      style={[controlStyle, { width: 172 }]}
+      choices={choices}
+      selectedValue={value}
+      label={current}
+      enabled={!inactive}
+      foregroundColor={t.text}
+      darkAppearance={isDark}
+      onChoiceSelect={event => onSelect(event.nativeEvent.value)}
+    />;
+  }
+
   return (
     <>
       <TouchableOpacity
         onPress={() => setOpen(true)}
-        disabled={disabled}
+        disabled={inactive}
+        accessibilityRole="button"
+        accessibilityState={{ disabled: inactive }}
         activeOpacity={0.75}
-        style={{
+        style={[controlStyle, {
           flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 6,
-          minWidth: 130, maxWidth: 210, flexShrink: 1,
-          backgroundColor: t.cardNested, borderColor: t.border, borderWidth: StyleSheet.hairlineWidth,
-          borderRadius: v3Radius.card, paddingLeft: v3Spacing.medium, paddingRight: 10, minHeight: 44,
-          opacity: disabled ? 0.5 : 1,
-        }}
+          paddingLeft: v3Spacing.medium, paddingRight: 10, opacity: inactive ? 0.5 : 1,
+        }]}
       >
         <Text numberOfLines={1} style={{ color: t.text, fontSize: v3Type.body, flexShrink: 1 }}>{current}</Text>
         {/* No down-chevron glyph in the icon font; chevronRight rotated 90° points down. */}

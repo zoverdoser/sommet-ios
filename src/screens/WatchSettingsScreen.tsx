@@ -163,7 +163,12 @@ export default function WatchSettingsScreen() {
   }
 
   return (
-    <ScrollView style={{ flex: 1, backgroundColor: theme.background }} contentContainerStyle={{ padding: 16 }}>
+    <ScrollView
+      style={{ flex: 1, backgroundColor: theme.background }}
+      contentContainerStyle={{ padding: 16 }}
+      automaticallyAdjustKeyboardInsets
+      keyboardDismissMode="interactive"
+      keyboardShouldPersistTaps="handled">
       {sportModes && !isGarminAttached && (
         <Button label={t.sportModesButton} icon="watch" variant="outline"
           style={{ marginBottom: 12 }} onPress={() => navigation.navigate('SportModes', sportModes)} />
