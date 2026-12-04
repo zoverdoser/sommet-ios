@@ -2,7 +2,9 @@
 
 @interface SommetPullDownControl : UIButton
 @property (nonatomic, copy) NSArray<NSDictionary *> *choices;
-@property (nonatomic, strong) NSNumber *selectedValue;
+@property (nonatomic, strong) id selectedValue;
+@property (nonatomic, copy) NSString *menuTitle;
+@property (nonatomic) BOOL compact;
 @property (nonatomic, copy) RCTDirectEventBlock onChoiceSelect;
 - (void)setControlTitle:(NSString *)title;
 - (void)setControlColor:(UIColor *)color;
@@ -14,15 +16,9 @@
 {
   if ((self = [super initWithFrame:frame])) {
     UIButtonConfiguration *config = UIButtonConfiguration.plainButtonConfiguration;
-    UIImageSymbolConfiguration *symbol = [UIImageSymbolConfiguration configurationWithPointSize:12
-                                                                                         weight:UIImageSymbolWeightSemibold];
-    config.image = [UIImage systemImageNamed:@"chevron.down" withConfiguration:symbol];
-    config.imagePlacement = NSDirectionalRectEdgeTrailing;
-    config.imagePadding = 6;
-    config.contentInsets = NSDirectionalEdgeInsetsMake(0, 12, 0, 10);
     config.titleLineBreakMode = NSLineBreakByTruncatingTail;
     self.configuration = config;
-    self.contentHorizontalAlignment = UIControlContentHorizontalAlignmentFill;
+    [self setCompact:NO];
     self.showsMenuAsPrimaryAction = YES;
     self.isAccessibilityElement = YES;
     if (@available(iOS 16.0, *)) {
@@ -35,9 +31,25 @@
 - (void)setControlTitle:(NSString *)title
 {
   UIButtonConfiguration *config = self.configuration;
-  config.title = title;
+  config.title = self.compact ? nil : title;
   self.configuration = config;
   self.accessibilityLabel = title;
+}
+
+- (void)setCompact:(BOOL)compact
+{
+  _compact = compact;
+  UIButtonConfiguration *config = self.configuration;
+  UIImageSymbolConfiguration *symbol = [UIImageSymbolConfiguration configurationWithPointSize:compact ? 18 : 12
+                                                                                weight:UIImageSymbolWeightSemibold];
+  config.image = [UIImage systemImageNamed:compact ? @"ellipsis" : @"chevron.down" withConfiguration:symbol];
+  config.title = compact ? nil : self.accessibilityLabel;
+  config.imagePlacement = NSDirectionalRectEdgeTrailing;
+  config.imagePadding = compact ? 0 : 6;
+  config.contentInsets = compact ? NSDirectionalEdgeInsetsZero : NSDirectionalEdgeInsetsMake(0, 12, 0, 10);
+  self.contentHorizontalAlignment = compact ? UIControlContentHorizontalAlignmentCenter
+                                            : UIControlContentHorizontalAlignmentFill;
+  self.configuration = config;
 }
 
 - (void)setControlColor:(UIColor *)color
@@ -53,9 +65,15 @@
   [self rebuildChoicesMenu];
 }
 
-- (void)setSelectedValue:(NSNumber *)selectedValue
+- (void)setSelectedValue:(id)selectedValue
 {
   _selectedValue = selectedValue;
+  [self rebuildChoicesMenu];
+}
+
+- (void)setMenuTitle:(NSString *)menuTitle
+{
+  _menuTitle = [menuTitle copy];
   [self rebuildChoicesMenu];
 }
 
@@ -65,8 +83,8 @@
   __weak SommetPullDownControl *weakSelf = self;
   for (NSDictionary *choice in self.choices) {
     NSString *title = [RCTConvert NSString:choice[@"label"]];
-    NSNumber *value = [RCTConvert NSNumber:choice[@"value"]];
-    if (!title || !value) continue;
+    id value = choice[@"value"];
+    if (!title || (![value isKindOfClass:NSString.class] && ![value isKindOfClass:NSNumber.class])) continue;
 
     UIAction *action = [UIAction actionWithTitle:title image:nil identifier:nil handler:^(__unused UIAction *action) {
       SommetPullDownControl *button = weakSelf;
@@ -74,10 +92,14 @@
         button.onChoiceSelect(@{ @"value": value });
       }
     }];
-    action.state = [value isEqualToNumber:self.selectedValue] ? UIMenuElementStateOn : UIMenuElementStateOff;
+    UIMenuElementAttributes attributes = 0;
+    if ([RCTConvert BOOL:choice[@"disabled"]]) attributes |= UIMenuElementAttributesDisabled;
+    if ([RCTConvert BOOL:choice[@"destructive"]]) attributes |= UIMenuElementAttributesDestructive;
+    action.attributes = attributes;
+    action.state = [value isEqual:self.selectedValue] ? UIMenuElementStateOn : UIMenuElementStateOff;
     [actions addObject:action];
   }
-  self.menu = actions.count > 0 ? [UIMenu menuWithTitle:@"" children:actions] : nil;
+  self.menu = actions.count > 0 ? [UIMenu menuWithTitle:self.menuTitle ?: @"" children:actions] : nil;
 }
 
 @end
@@ -95,7 +117,9 @@ RCT_EXPORT_MODULE(SommetPullDownButton)
 }
 
 RCT_EXPORT_VIEW_PROPERTY(choices, NSArray)
-RCT_EXPORT_VIEW_PROPERTY(selectedValue, NSNumber)
+RCT_EXPORT_VIEW_PROPERTY(selectedValue, id)
+RCT_EXPORT_VIEW_PROPERTY(menuTitle, NSString)
+RCT_EXPORT_VIEW_PROPERTY(compact, BOOL)
 RCT_EXPORT_VIEW_PROPERTY(enabled, BOOL)
 RCT_EXPORT_VIEW_PROPERTY(onChoiceSelect, RCTDirectEventBlock)
 

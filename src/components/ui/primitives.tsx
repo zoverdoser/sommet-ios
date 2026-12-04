@@ -1,15 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, TextInput, TextInputProps, Pressable, Switch, StyleSheet, TouchableOpacity, ActivityIndicator, ViewStyle,
-  useWindowDimensions, ScrollView, Animated, Easing, StyleProp, Platform, requireNativeComponent,
-  type ColorValue, type NativeSyntheticEvent, type ViewProps,
+  useWindowDimensions, ScrollView, Animated, Easing, StyleProp, Platform,
 } from 'react-native';
 import { AdaptiveModal as Modal } from './AdaptiveModal';
 import { useV3Theme, v3Radius, v3Spacing, v3Type } from '../../theme/v3';
 import { Card } from './Card';
 import Icon, { IconName } from './Icon';
 import { useReducedMotion, useVisibilityMotion } from '../../theme/motion';
-import { useThemeMode } from '../../theme/ThemeModeContext';
+import { PullDownButton, type PullDownChoice } from './PullDownButton';
 
 // ── Section — a Card with an optional title/description ────────────────────
 export function Section({
@@ -107,30 +106,15 @@ export function Toggle({ value, onValueChange, disabled, accessibilityLabel }: {
 }
 
 // ── Dropdown ────────────────────────────────────────────────────────────────
-type DropdownChoice = { value: number; label: string };
-type PullDownButtonProps = ViewProps & {
-  choices: DropdownChoice[];
-  selectedValue: number;
-  label: string;
-  enabled: boolean;
-  foregroundColor: ColorValue;
-  darkAppearance: boolean;
-  onChoiceSelect: (event: NativeSyntheticEvent<{ value: number }>) => void;
-};
-const NativePullDownButton = Platform.OS === 'ios'
-  ? requireNativeComponent<PullDownButtonProps>('SommetPullDownButton')
-  : null;
-
 export function Dropdown({
   value, choices, onSelect, disabled,
 }: {
   value: number;
-  choices: DropdownChoice[];
+  choices: PullDownChoice<number>[];
   onSelect: (v: number) => void;
   disabled?: boolean;
 }) {
   const t = useV3Theme();
-  const { isDark } = useThemeMode();
   const [open, setOpen] = useState(false);
   const inactive = disabled || choices.length === 0;
   const current = choices.find(c => c.value === value)?.label ?? String(value);
@@ -141,16 +125,14 @@ export function Dropdown({
     borderRadius: v3Radius.card,
   };
 
-  if (NativePullDownButton) {
-    return <NativePullDownButton
+  if (Platform.OS === 'ios') {
+    return <PullDownButton
       style={[controlStyle, { width: 172 }]}
       choices={choices}
       selectedValue={value}
       label={current}
-      enabled={!inactive}
-      foregroundColor={t.text}
-      darkAppearance={isDark}
-      onChoiceSelect={event => onSelect(event.nativeEvent.value)}
+      disabled={inactive}
+      onSelect={onSelect}
     />;
   }
 

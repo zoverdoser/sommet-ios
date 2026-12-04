@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   View, Text, FlatList, TouchableOpacity,
-  StyleSheet, RefreshControl, Alert, ScrollView, useWindowDimensions,
+  StyleSheet, RefreshControl, Alert, ScrollView, useWindowDimensions, Platform,
 } from 'react-native';
 
 import { TabActions, useNavigation, useFocusEffect } from '@react-navigation/native';
@@ -21,13 +21,14 @@ import { useV3Theme, v3Spacing } from '../theme/v3';
 import { ActivityThumbnail, RemoteActivityThumbnail } from '../components/ActivityThumbnail';
 import { isTrackRemote } from '../services/LightLibrary';
 import { SportPicture } from '../components/SportPicture';
-import Icon, { IconName } from '../components/ui/Icon';
+import Icon from '../components/ui/Icon';
 import { activityIconName } from '../services/ActivityColors';
 import { isFootSport } from '../services/SportNames';
 import {
   getViewMode, setViewMode as persistViewMode, getActivityColumns, setActivityColumns, ViewMode,
 } from '../services/ListViewPrefs';
 import { ActionMenu } from '../components/ui/ActionMenu';
+import { PullDownButton } from '../components/ui/PullDownButton';
 import { ViewModeToggle } from '../components/ui/ViewModeToggle';
 import {
   ALL_METRICS, MetricValues, metricLabel, metricValue, metricRaw, metricsAvailableFor,
@@ -334,9 +335,11 @@ export default function LogListScreen() {
 
   // ─── Filtres ────────────────────────────────────────────────────────────────
 
-  // Chips list every sport in the DB (not just the loaded rows); the list itself arrives filtered
-  // and sorted from SQL, a page at a time.
-  const filterTypes = useMemo(() => [ALL, ...types], [types]);
+  // The menu uses the entire set of sports from the database, independent of pagination.
+  const sportChoices = useMemo(() => [ALL, ...types].map(value => ({
+    value, label: value === ALL ? t.activityAllSports : capitalize(value),
+  })), [types]);
+  const sportLabel = sportChoices.find(choice => choice.value === activeFilter)?.label ?? capitalize(activeFilter);
 
   // ─── Rendu ──────────────────────────────────────────────────────────────────
 
@@ -379,14 +382,21 @@ export default function LogListScreen() {
   const controls = (
     <View style={styles.tools}>
       <View style={styles.toolRow}>
-        <TouchableOpacity style={styles.sportSelect} accessibilityRole="button"
+        {Platform.OS === 'ios' ? <PullDownButton
+          style={styles.nativeSportSelect}
+          label={sportLabel}
+          menuTitle={t.activitySportFilter}
+          choices={sportChoices}
+          selectedValue={activeFilter}
+          onSelect={setActiveFilter}
+        /> : <TouchableOpacity style={styles.sportSelect} accessibilityRole="button"
           accessibilityLabel={t.activitySportFilter}
           accessibilityValue={{ text: activeFilter }} accessibilityState={{ expanded: filterOpen }}
           onPress={() => setFilterOpen(true)} activeOpacity={0.65}>
           <Icon name={activeFilter === ALL ? 'activity' : activityIconName(activeFilter)} size={18} color={theme.primary} />
-          <Text style={styles.sportLabel}>{activeFilter === ALL ? t.activityAllSports : capitalize(activeFilter)}</Text>
+          <Text style={styles.sportLabel}>{sportLabel}</Text>
           <View style={styles.down}><Icon name="chevronRight" size={14} color={theme.mutedText} /></View>
-        </TouchableOpacity>
+        </TouchableOpacity>}
         <ViewModeToggle mode={viewMode} onChange={changeViewMode} />
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.metricTools}>
@@ -505,11 +515,13 @@ export default function LogListScreen() {
         )}
       />
 
-      <ActionMenu visible={filterOpen} title={t.activitySportFilter} onClose={() => setFilterOpen(false)}
-        items={filterTypes.map(type => ({
-          label: `${type === activeFilter ? '✓  ' : ''}${type === ALL ? t.activityAllSports : capitalize(type)}`,
-          onPress: () => setActiveFilter(type),
-        }))} />
+      {Platform.OS !== 'ios' && (
+        <ActionMenu visible={filterOpen} title={t.activitySportFilter} onClose={() => setFilterOpen(false)}
+          items={sportChoices.map(({ label, value }) => ({
+            label: value === activeFilter ? `✓  ${label}` : label,
+            onPress: () => setActiveFilter(value),
+          }))} />
+      )}
       {menuCol !== null && (
         <MetricColumnMenu
           visible
@@ -572,6 +584,7 @@ const createStyles = (t: ReturnType<typeof useV3Theme>) => StyleSheet.create({
   listTools: { marginBottom: 8 },
   tools: { borderRadius: 13, backgroundColor: t.card, overflow: 'hidden' },
   toolRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 6, paddingHorizontal: 8, paddingVertical: 4 },
+  nativeSportSelect: { flex: 1, minWidth: 140, minHeight: 44 },
   sportSelect: { flex: 1, minWidth: 140, minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: 8, paddingHorizontal: 4, paddingVertical: 6 },
   sportLabel: { fontSize: 16, flexShrink: 1, color: t.text, fontWeight: '600' },
   down: { transform: [{ rotate: '90deg' }] },

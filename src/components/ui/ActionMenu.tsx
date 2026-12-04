@@ -1,10 +1,12 @@
-import React from 'react';
-import { Pressable, ScrollView, Text, StyleSheet, View } from 'react-native';
+import React, { useState } from 'react';
+import { Platform, Pressable, ScrollView, Text, StyleSheet, View, type ViewStyle } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useV3Theme, v3Radius } from '../../theme/v3';
 import { t } from '../../i18n';
 import { AdaptiveModal } from './AdaptiveModal';
 import Icon from './Icon';
+import { Button } from './primitives';
+import { PullDownButton } from './PullDownButton';
 
 export interface ActionMenuItem {
   label: string;
@@ -12,6 +14,35 @@ export interface ActionMenuItem {
   visible?: boolean;
   tone?: 'default' | 'alert';
   disabled?: boolean;
+}
+
+export function ActionMenuButton({ title, label, items, fallbackStyle }: {
+  title: string;
+  label: string;
+  items: ActionMenuItem[];
+  fallbackStyle?: ViewStyle;
+}) {
+  const theme = useV3Theme();
+  const [open, setOpen] = useState(false);
+
+  if (Platform.OS === 'ios') {
+    const choices = items.flatMap((item, index) => item.visible === false ? [] : [{
+      value: index, label: item.label, disabled: item.disabled, destructive: item.tone === 'alert',
+    }]);
+    return <PullDownButton
+      label={label}
+      menuTitle={title}
+      compact
+      choices={choices}
+      style={{ width: 44, height: 44, borderRadius: v3Radius.small, backgroundColor: theme.primary + '13' }}
+      onSelect={index => items[index].onPress()}
+    />;
+  }
+
+  return <>
+    <Button label="⋯" grow={false} style={fallbackStyle} onPress={() => setOpen(true)} />
+    {open && <ActionMenu visible title={title} items={items} onClose={() => setOpen(false)} />}
+  </>;
 }
 
 export function ActionMenu({ visible, title, items, onClose, onDismiss }: {

@@ -30,7 +30,7 @@ import { LockableScrollView } from '../components/ScrollLock';
 import { SortBar } from '../components/ui/SortBar';
 import { getViewMode, setViewMode as persistViewMode, sortItems, sortKeysFor, SortKey, ViewMode } from '../services/ListViewPrefs';
 import { ViewModeToggle } from '../components/ui/ViewModeToggle';
-import { ActionMenu, ActionMenuItem } from '../components/ui/ActionMenu';
+import { ActionMenuButton } from '../components/ui/ActionMenu';
 import { detectBryton } from '../services/BrytonUsb';
 import { sendRouteToBryton } from '../services/BrytonTrack';
 import { getKnownMagene, type KnownMagene } from '../services/MageneStore';
@@ -315,7 +315,6 @@ function RouteContent({ importing, active = true, input }: {
     const w = Math.round(e.nativeEvent.layout.width);
     if (w !== gridW) setGridW(w);
   };
-  const [menu, setMenu] = useState<{ title: string; items: ActionMenuItem[] } | null>(null);
   const sortedOnWatch = onWatch
     ? sortItems(onWatch.map(r => ({ r, name: r.name, distanceM: r.distanceM, ascentM: r.ascentM })), sortKey).map(x => x.r)
     : null;
@@ -606,12 +605,12 @@ function RouteContent({ importing, active = true, input }: {
                   <View style={{ flex: 1 }}>
                     <Button label="Send…" disabled={sendBusy} onPress={() => libSend(r)} style={styles.cardButton} />
                   </View>
-                  <Button label="⋯" grow={false} style={styles.cardButton} onPress={() => setMenu({ title: r.name, items: [
+                  <ActionMenuButton title={r.name} label={t.routeItemActions(r.name)} fallbackStyle={styles.cardButton} items={[
                     { label: 'Open in planner', onPress: () => libOpen(r) },
                     { label: 'Send…', onPress: () => libSend(r), disabled: sendBusy },
                     { label: 'Rename', onPress: () => setRenaming({ id: r.id, value: r.name }) },
                     { label: 'Delete', tone: 'alert', onPress: () => libDelete(r) },
-                  ] })} />
+                  ]} />
                 </View>
               </View>
             ))}
@@ -670,13 +669,13 @@ function RouteContent({ importing, active = true, input }: {
                     <Button label={t.routeItemExportBtn} busy={exportingIndex === i} disabled={exportingIndex !== null}
                       onPress={() => handleExportItem(route, i)} style={styles.cardButton} />
                   </View>
-                  <Button label="⋯" grow={false} style={styles.cardButton} onPress={() => setMenu({ title: route.name, items: [
+                  <ActionMenuButton title={route.name} label={t.routeItemActions(route.name)} fallbackStyle={styles.cardButton} items={[
                     { label: t.routeItemExportBtn, onPress: () => handleExportItem(route, i), disabled: exportingIndex !== null },
                     { label: 'Open in planner', visible: route.points.length > 1,
                       onPress: () => openInPlanner(route.name, route.points.map(p => ({ lat: p.latitude, lon: p.longitude, ele: null }))) },
                     { label: t.routeItemRemoveBtn, tone: 'alert', disabled: removingName !== null || onWatchLoading,
                       onPress: () => handleRemoveItem(route) },
-                  ] })} />
+                  ]} />
                 </View>
               </View>
             ))}
@@ -707,9 +706,6 @@ function RouteContent({ importing, active = true, input }: {
         ))}
         </>)}
       </Card>
-
-      {/* A square card's ⋯ */}
-      <ActionMenu visible={menu != null} title={menu?.title} items={menu?.items ?? []} onClose={() => setMenu(null)} />
 
       {/* Rename a Library route */}
       <Modal visible={renaming != null} transparent animationType="fade" onRequestClose={() => setRenaming(null)}>
