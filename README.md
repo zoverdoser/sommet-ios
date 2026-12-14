@@ -1,6 +1,21 @@
 # Sommet for iOS
 
-This is a standalone iOS port of [Sommet](https://github.com/skinnie/sommet), based on upstream commit `c9f826b`. The React Native app, Xcode project, and watch protocol sources are all in this directory.
+Sommet is an open-source companion app for iPhone and iPad that helps you keep using classic Suunto watches after Movescount. Pair a watch over Bluetooth to download workouts, send routes and waypoints, or change watch settings. You can also import GPX files and compare routes on a map without pairing a watch.
+
+## Features
+
+- **Activities and training history.** Download workouts from a watch and browse their maps, charts, calendar, and training totals. Save or share activities as GPX or FIT. You can also upload them to Strava, Runalyze, or intervals.icu when configured.
+- **Routes and points of interest.** Import GPX routes and waypoints, create points of interest on the map, and organize them in the local Library. Copy routes and points to a compatible watch, or export items already stored on it.
+- **Multi-route comparison.** Open **Routes & POIs → … → Compare routes** to overlay up to five routes from the Library and the watch. Each route has its own line color, with slope colors on the outer edge. You can switch basemaps and show or hide route waypoints.
+- **Maps and route planning.** Inspect elevation profiles and cumulative ascent in route details, view weather along a route, and download basemap areas for offline use. Route details and the comparison map show online terrain contours.
+- **Watch maintenance and backups.** Manage supported watch settings and sport modes, sync the watch clock and GPS assistance data, and back up or restore supported data. Kailash users can browse their travel history and export recorded GPS tracks.
+- **Optional synchronization.** Use a self-hosted Sommet Sync server to share activities, routes, and points of interest across your devices.
+
+## Compatible watches
+
+Sommet for iOS connects over Bluetooth Low Energy to the **Suunto Ambit3** family, **Traverse**, **Traverse Alpha**, and **Kailash**. Available features depend on the watch model. For USB-only watches such as Ambit and Ambit2, see the [upstream Sommet project](https://github.com/skinnie/sommet).
+
+This repository contains the standalone iOS port of [Sommet](https://github.com/skinnie/sommet), based on upstream commit `c9f826b`. It includes the React Native app, Xcode project, and watch protocol sources.
 
 ## Build and debug
 
