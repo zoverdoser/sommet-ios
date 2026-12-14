@@ -9,11 +9,13 @@ import { LEAFLET_STYLE_TAG, LEAFLET_INJECT_JS } from '../services/leafletInline'
 import { mapWebViewFileProps, writeMapPage } from '../services/mapWebView';
 import { RouteCoordinate } from '../services/RoutePointFilter';
 import type { RouteMapWaypoint } from '../services/RouteGpxParser';
+import type { ComparisonMapGeometry } from '../services/RouteComparison';
 import { ROUTE_MARKER_SCRIPT, ROUTE_MARKER_STYLES } from '../services/RouteMapMarkers';
+import { ROUTE_COMPARISON_MAP_SCRIPT, ROUTE_COMPARISON_MAP_STYLES, ROUTE_PATH_SCRIPT } from '../services/RouteMapPaths';
+import { ROUTE_CONTOUR_LAYER_SCRIPT } from '../services/RouteContourLayer';
 import { t } from '../i18n';
 import { useV3Theme } from '../theme/v3';
 import { useScrollLock } from './ScrollLock';
-import { TRACK_COLOR } from '../services/MapTile';
 import { MapSlopeControl } from './MapSlopeControl';
 import type { TrackPosition } from '../services/TrackSlope';
 import Icon from './ui/Icon';
@@ -25,18 +27,21 @@ const COMPACT_LAYER_STYLES = `
 .leaflet-control-layers-selector { position: static; width: 11px; height: 11px; margin: 0; }
 `;
 
-function mapHtml(provider: MapProvider, compactControls: boolean) {
+function mapHtml(provider: MapProvider, compactControls: boolean, comparison: boolean) {
   return `<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
 ${LEAFLET_STYLE_TAG}
 <script>${LEAFLET_INJECT_JS}</script>
 <style>html,body,#map{height:100%;width:100%;margin:0;background:#222934}#map{touch-action:none}
 ${ROUTE_MARKER_STYLES}
+${comparison ? ROUTE_COMPARISON_MAP_STYLES : ''}
 ${compactControls ? COMPACT_LAYER_STYLES : ''}</style>
 </head><body><div id="map"></div><script>
 const map = L.map('map', { zoomControl: false, doubleClickZoom: false });
-${mapTileLayersJs(provider, TILE_CACHE_DIR_URI)}
+${compactControls ? ROUTE_CONTOUR_LAYER_SCRIPT : ''}
+${mapTileLayersJs(provider, TILE_CACHE_DIR_URI, compactControls ? `{ ${JSON.stringify(t.routeMapContours)}: routeContours }` : 'null')}
 ${ROUTE_MARKER_SCRIPT}
+${ROUTE_PATH_SCRIPT}
 const original = L.layerGroup().addTo(map);
 const overlay = L.polyline([], { color: '#FFFFFF', weight: 1.6, interactive: false }).addTo(map);
 let bounds, cursor, points = [];
@@ -44,7 +49,9 @@ window.setRouteCursor = position => {
   if (cursor) { map.removeLayer(cursor); cursor = null; }
   if (position) cursor = L.circleMarker(position, { radius: 6, color: '#ffffff', weight: 2, fillColor: '#3887D8', fillOpacity: 1, interactive: false }).addTo(map);
 };
-window.fitImportedRoute = () => { if (bounds && bounds.isValid()) map.fitBounds(bounds, { padding: [23, 23], maxZoom: 17 }); };
+window.fitImportedRoute = () => {
+  if (bounds && bounds.isValid()) map.fitBounds(bounds, { padding: [23, 23], maxZoom: 17, animate: ${comparison ? 'false' : 'undefined'} });
+};
 window.zoomImportedRoute = delta => map.setZoom(map.getZoom() + delta);
 window.setImportedRoute = coordinates => {
   points = coordinates;
@@ -53,20 +60,12 @@ window.setImportedRoute = coordinates => {
 };
 window.colorImportedRoute = (colors, casing) => {
   original.clearLayers();
-  L.polyline(points, { color: casing, weight: 4, interactive: false }).addTo(original);
-  const segments = new Map();
-  for (let i = 1; i < points.length; i++) {
-    const color = colors?.[i - 1] ?? '${TRACK_COLOR}';
-    if (!segments.has(color)) segments.set(color, []);
-    segments.get(color).push([points[i - 1], points[i]]);
-  }
-  for (const [color, lines] of segments) {
-    L.polyline(lines, { color, weight: 2.7, interactive: false, smoothFactor: 0 }).addTo(original);
-  }
+  drawRoutePath(original, points, colors, casing, 4, 2.7);
   overlay.bringToFront();
   if (cursor) cursor.bringToFront();
 };
 window.drawFilteredRoute = points => overlay.setLatLngs(points).bringToFront();
+${comparison ? ROUTE_COMPARISON_MAP_SCRIPT : ''}
 const view = map.getContainer();
 const post = message => window.ReactNativeWebView.postMessage(message);
 let start, previous, lastTouchZoom = 0;
@@ -108,35 +107,54 @@ view.addEventListener('touchcancel', event => {
 map.on('dblclick', event => {
   if (Date.now() - lastTouchZoom > 500) map.setZoomAround(event.containerPoint, map.getZoom() + 1);
 });
+${comparison ? "window.ReactNativeWebView?.postMessage('route-map-ready');" : ''}
 </script></body></html>`;
 }
 
 const coords = (points: RouteCoordinate[]) => points.map(point => [point.lat, point.lon]);
 
-export function RouteImportMap({
-  points, colors, casing, filtered, cursor, waypoints, location, style, compactControls = false, slopeEnabled = true, onSlopeChange,
-}: {
+type SingleRouteMap = {
   points: RouteCoordinate[];
   colors: string[] | null;
   casing: string;
   filtered?: RouteCoordinate[] | null;
   cursor?: TrackPosition | null;
   waypoints?: RouteMapWaypoint[];
+};
+
+export type ComparedMapRoute = {
+  id: string;
+  name: string;
+  number: number;
+  color: string;
+  geometry: ComparisonMapGeometry;
+};
+
+export function RouteImportMap({
+  route, comparison, focusedRouteId = null, slopeColors, missingSlopeColor,
+  location, style, compactControls = false, slopeEnabled = true, onSlopeChange,
+}: {
   location?: Pick<RouteCoordinate, 'lat' | 'lon'> | null;
   style?: StyleProp<ViewStyle>;
   compactControls?: boolean;
   slopeEnabled?: boolean;
   onSlopeChange?: (enabled: boolean) => void;
-}) {
+} & ({ route: SingleRouteMap; comparison?: never; focusedRouteId?: never; slopeColors?: never; missingSlopeColor?: never } |
+    { route?: never; comparison: ComparedMapRoute[]; focusedRouteId: string | null; slopeColors: string[]; missingSlopeColor: string })) {
+  const { points, colors, casing, filtered, cursor, waypoints } = route ?? {};
+  const isComparison = comparison !== undefined;
   const theme = useV3Theme();
   const lock = useScrollLock();
   const held = useRef(false);
   const web = useRef<WebView>(null);
+  const sentComparison = useRef<{ routes: ComparedMapRoute[]; colors: string[]; missing: string } | null>(null);
   const [uri, setUri] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
   const [waypointLabelsVisible, setWaypointLabelsVisible] = useState(true);
-  const showRouteMarkers = waypoints !== undefined;
-  const hasWaypointLabels = waypoints?.some(waypoint => !!waypoint.name) ?? false;
+  const showRouteMarkers = isComparison || waypoints !== undefined;
+  const hasToggleableWaypoints = comparison
+    ? comparison.some(entry => entry.geometry.waypoints.length > 0)
+    : waypoints?.some(waypoint => !!waypoint.name) ?? false;
   const source = useMemo(() => uri ? { uri } : null, [uri]);
 
   const unlock = useCallback(() => {
@@ -147,14 +165,15 @@ export function RouteImportMap({
   }, [lock]);
   useFocusEffect(useCallback(() => {
     let active = true;
-    const page = compactControls ? 'detail' : 'import';
-    getMapProvider().then(provider => writeMapPage(mapHtml(provider, compactControls), `sommet_route_${page}_${provider}.html`))
+    const page = isComparison ? 'comparison' : compactControls ? 'detail' : 'import';
+    const initialProvider = page === 'import' ? getMapProvider() : Promise.resolve<MapProvider>('osm');
+    initialProvider.then(provider => writeMapPage(mapHtml(provider, compactControls, isComparison), `sommet_route_${page}_${provider}.html`))
       .then(next => { if (active) setUri(next); }).catch(() => {});
     return () => { active = false; unlock(); };
-  }, [compactControls, unlock]));
+  }, [compactControls, isComparison, unlock]));
 
   useEffect(() => {
-    if (ready) {
+    if (ready && points) {
       const positions = JSON.stringify(coords(points));
       const edgePoints = points.length > 1 ? coords([points[0], points[points.length - 1]]) : [];
       const endpoints = showRouteMarkers
@@ -165,15 +184,15 @@ export function RouteImportMap({
   }, [ready, points, showRouteMarkers]);
 
   useEffect(() => {
-    if (ready) web.current?.injectJavaScript(`window.colorImportedRoute(${JSON.stringify(colors)},${JSON.stringify(casing)});true;`);
+    if (ready && points) web.current?.injectJavaScript(`window.colorImportedRoute(${JSON.stringify(colors)},${JSON.stringify(casing)});true;`);
   }, [ready, points, colors, casing]);
 
   useEffect(() => {
-    if (ready) web.current?.injectJavaScript(`window.drawFilteredRoute(${JSON.stringify(coords(filtered ?? []))});true;`);
+    if (ready && points) web.current?.injectJavaScript(`window.drawFilteredRoute(${JSON.stringify(coords(filtered ?? []))});true;`);
   }, [ready, points, filtered]);
 
   useEffect(() => {
-    if (ready) web.current?.injectJavaScript(`window.setRouteCursor(${JSON.stringify(cursor ? [cursor.lat, cursor.lon] : null)});true;`);
+    if (ready && points) web.current?.injectJavaScript(`window.setRouteCursor(${JSON.stringify(cursor ? [cursor.lat, cursor.lon] : null)});true;`);
   }, [ready, cursor, points, filtered]);
 
   useEffect(() => {
@@ -181,8 +200,30 @@ export function RouteImportMap({
   }, [ready, waypoints]);
 
   useEffect(() => {
-    if (ready && showRouteMarkers) web.current?.injectJavaScript(`window.showRouteWaypointLabels(${waypointLabelsVisible});true;`);
-  }, [ready, showRouteMarkers, waypointLabelsVisible]);
+    if (!ready || !showRouteMarkers) return;
+    const control = isComparison ? 'showRouteWaypoints' : 'showRouteWaypointLabels';
+    web.current?.injectJavaScript(`window.${control}(${waypointLabelsVisible});true;`);
+  }, [ready, isComparison, showRouteMarkers, waypointLabelsVisible]);
+
+  useEffect(() => {
+    if (!ready || !web.current || !comparison || !slopeColors || !missingSlopeColor) return;
+    const previous = sentComparison.current;
+    const oldRoutes = previous?.routes ?? [];
+    const changed = comparison.filter(route => {
+      const old = oldRoutes.find(entry => entry.id === route.id);
+      return !old || route.geometry !== old.geometry || route.number !== old.number || route.name !== old.name || route.color !== old.color
+        || previous?.colors !== slopeColors || previous?.missing !== missingSlopeColor;
+    });
+    const order = comparison.map(route => route.id);
+    if (changed.length === 0 && order.length === oldRoutes.length && order.every((id, index) => oldRoutes[index].id === id)) return;
+    const args = [order, changed, slopeColors, missingSlopeColor, t.routeStartMarker, t.routeFinishMarker];
+    web.current.injectJavaScript(`window.setComparedRoutes(${args.map(value => JSON.stringify(value)).join(',')});true;`);
+    sentComparison.current = { routes: comparison, colors: slopeColors, missing: missingSlopeColor };
+  }, [ready, comparison, slopeColors, missingSlopeColor]);
+
+  useEffect(() => {
+    if (ready && isComparison) web.current?.injectJavaScript(`window.setComparedRouteFocus(${JSON.stringify(focusedRouteId)});true;`);
+  }, [ready, isComparison, focusedRouteId]);
 
   useEffect(() => {
     if (ready && showRouteMarkers) {
@@ -202,10 +243,12 @@ export function RouteImportMap({
         scrollEnabled={false}
         bounces={false}
         userAgent="Sommet/2.0"
-        onLoadStart={() => setReady(false)}
+        onLoadStart={() => { sentComparison.current = null; setReady(false); }}
         onLoad={() => setReady(true)}
         onMessage={event => {
           const message = event.nativeEvent.data;
+          // The comparison script can draw before WebView finishes loading the basemap images.
+          if (message === 'route-map-ready') setReady(true);
           if (message === 'lock' && !held.current) { held.current = true; lock.lock(); }
           if (message === 'unlock') unlock();
         }}
@@ -216,7 +259,7 @@ export function RouteImportMap({
         {[
           { label: 'Zoom in', text: '+', script: 'window.zoomImportedRoute(1)' },
           { label: 'Zoom out', text: '−', script: 'window.zoomImportedRoute(-1)' },
-          { label: 'Fit route', text: 'All', script: 'window.fitImportedRoute()' },
+          { label: isComparison ? 'Fit all routes' : 'Fit route', text: 'All', script: 'window.fitImportedRoute()' },
         ].map(control => (
           <TouchableOpacity accessibilityRole="button" accessibilityLabel={control.label} key={control.label}
             onPress={() => web.current?.injectJavaScript(`${control.script};true;`)}
@@ -232,15 +275,15 @@ export function RouteImportMap({
       {showRouteMarkers && (
         <Pressable
           accessibilityRole="switch"
-          accessibilityLabel={t.routeShowWaypointLabels}
-          accessibilityState={{ checked: hasWaypointLabels && waypointLabelsVisible, disabled: !hasWaypointLabels || !ready }}
-          disabled={!hasWaypointLabels || !ready}
+          accessibilityLabel={isComparison ? t.routeComparisonShowWaypoints : t.routeShowWaypointLabels}
+          accessibilityState={{ checked: hasToggleableWaypoints && waypointLabelsVisible, disabled: !hasToggleableWaypoints || !ready }}
+          disabled={!hasToggleableWaypoints || !ready}
           hitSlop={compactControls ? 7 : undefined}
           onPress={() => setWaypointLabelsVisible(visible => !visible)}
           style={[styles.waypointToggle, compactControls && styles.compactWaypointToggle,
             { backgroundColor: theme.card, borderColor: theme.border }]}>
           <Icon name="poi" size={compactControls ? 16 : 20}
-            color={hasWaypointLabels && waypointLabelsVisible ? theme.primary : theme.mutedText} />
+            color={hasToggleableWaypoints && waypointLabelsVisible ? theme.primary : theme.mutedText} />
         </Pressable>
       )}
     </View>

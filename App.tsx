@@ -41,6 +41,7 @@ export type RootStackParamList = {
   // no "Garmin" route anymore, just these two, mirroring the Ambit Route/Poi
   // screens per André's feedback.
   RouteDetail: RouteDetailParams;
+  RouteComparison: undefined;
   GarminRoute: { info: GarminConnectResult };
   GarminPoi: { info: GarminConnectResult };
   Backup: { deviceModel?: string } | undefined;
@@ -268,6 +269,11 @@ function AppNav() {
           name="RouteDetail"
           getComponent={() => require('./src/screens/RouteDetailScreen').default}
           options={({ route }) => ({ title: route.params.name })}
+        />
+        <Stack.Screen
+          name="RouteComparison"
+          getComponent={() => require('./src/screens/RouteComparisonScreen').default}
+          options={{ title: t.routeComparisonTitle }}
         />
         <Stack.Screen
           name="GarminRoute"

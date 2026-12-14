@@ -46,7 +46,7 @@ export const ROUTE_MARKER_STYLES = `
 export const ROUTE_MARKER_SCRIPT = `
 const routeEndpoints = L.layerGroup().addTo(map);
 const routeWaypoints = L.layerGroup().addTo(map);
-let startMarker, finishMarker, locationMarker;
+let endpointPairs = [], locationMarker;
 
 function routeMarker(position, element, size, zIndexOffset = 0) {
   const icon = L.divIcon({
@@ -66,26 +66,26 @@ function routeMarkerElement(className, label) {
 }
 
 function spaceRouteEndpoints() {
-  if (!startMarker || !finishMarker) return;
-  const start = map.latLngToLayerPoint(startMarker.getLatLng());
-  const finish = map.latLngToLayerPoint(finishMarker.getLatLng());
-  const close = start.distanceTo(finish) < 26;
-  const offset = close ? (start.x <= finish.x ? 12 : -12) : 0;
-  startMarker.getElement().firstElementChild.style.transform = 'translateX(' + -offset + 'px)';
-  finishMarker.getElement().firstElementChild.style.transform = 'translateX(' + offset + 'px)';
+  for (const [startMarker, finishMarker] of endpointPairs) {
+    const start = map.latLngToLayerPoint(startMarker.getLatLng());
+    const finish = map.latLngToLayerPoint(finishMarker.getLatLng());
+    const close = start.distanceTo(finish) < 26;
+    const offset = close ? (start.x <= finish.x ? 12 : -12) : 0;
+    startMarker.getElement().firstElementChild.style.transform = 'translateX(' + -offset + 'px)';
+    finishMarker.getElement().firstElementChild.style.transform = 'translateX(' + offset + 'px)';
+  }
 }
 map.on('zoomend', spaceRouteEndpoints);
 
-window.setRouteEndpoints = (positions, startLabel, finishLabel) => {
+function setRouteEndpointPairs(pairs, startLabel, finishLabel) {
   routeEndpoints.clearLayers();
-  startMarker = finishMarker = null;
-  if (positions.length < 2) return;
-  startMarker = routeMarker(positions[0], routeMarkerElement('route-endpoint route-start', startLabel), 24, 200)
-    .addTo(routeEndpoints);
-  finishMarker = routeMarker(positions[positions.length - 1], routeMarkerElement('route-endpoint route-finish', finishLabel), 24, 200)
-    .addTo(routeEndpoints);
+  endpointPairs = pairs.filter(positions => positions.length >= 2).map(([start, finish]) => [
+    routeMarker(start, routeMarkerElement('route-endpoint route-start', startLabel), 24, 200).addTo(routeEndpoints),
+    routeMarker(finish, routeMarkerElement('route-endpoint route-finish', finishLabel), 24, 200).addTo(routeEndpoints),
+  ]);
   spaceRouteEndpoints();
-};
+}
+window.setRouteEndpoints = (positions, startLabel, finishLabel) => setRouteEndpointPairs([positions], startLabel, finishLabel);
 
 window.setRouteWaypoints = waypoints => {
   routeWaypoints.clearLayers();
@@ -103,6 +103,11 @@ window.setRouteWaypoints = waypoints => {
 };
 window.showRouteWaypointLabels = visible => {
   map.getContainer().classList.toggle('route-waypoint-labels-hidden', !visible);
+};
+
+window.showRouteWaypoints = visible => {
+  if (visible) routeWaypoints.addTo(map);
+  else routeWaypoints.remove();
 };
 
 window.setRouteLocation = (position, label) => {

@@ -29,7 +29,7 @@ import { MapProvider, MAP_PROVIDER_LABELS } from './MapProviderService';
 // doesn't grow the offline cache, only the explicit download does. That's a deliberate
 // scope boundary, not an oversight: silently caching everything panned past would make
 // cache size unpredictable for no real benefit over "download the area you actually need".
-export function mapTileLayersJs(defaultProvider: MapProvider, cacheDirUri: string): string {
+export function mapTileLayersJs(defaultProvider: MapProvider, cacheDirUri: string, overlays = 'null'): string {
   return `
   var _remoteTileUrl = {
     osm: function(z, x, y) { return 'https://tile.openstreetmap.org/' + z + '/' + x + '/' + y + '.png'; },
@@ -55,7 +55,7 @@ export function mapTileLayersJs(defaultProvider: MapProvider, cacheDirUri: strin
   L.control.layers({
     '${MAP_PROVIDER_LABELS.osm}': osm,
     '${MAP_PROVIDER_LABELS.cyclosm}': cyclosm,
-  }, null, { position: 'topright', collapsed: false }).addTo(map);
+  }, ${overlays}, { position: 'topright', collapsed: false }).addTo(map);
   var _layerNameToKey = {
     '${MAP_PROVIDER_LABELS.osm}': 'osm',
     '${MAP_PROVIDER_LABELS.cyclosm}': 'cyclosm',

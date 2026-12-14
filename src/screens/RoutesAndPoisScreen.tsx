@@ -1,21 +1,24 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollView } from 'react-native';
+import { StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollView } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import type { RootStackParamList } from '../../App';
 import { LockableScrollView } from '../components/ScrollLock';
-import Icon from '../components/ui/Icon';
 import { NativeSegmentedControl } from '../components/ui/NativeSegmentedControl';
+import { PullDownButton } from '../components/ui/PullDownButton';
 import { Button } from '../components/ui/primitives';
 import { useNavigationWatch } from '../navigation/MainTabs';
 import { t } from '../i18n';
 import { useReducedMotion } from '../theme/motion';
-import { useV3Theme } from '../theme/v3';
 import RouteScreen from './RouteScreen';
+
+const ROUTE_ACTIONS = [
+  { value: 'RouteImport', label: t.routeImportTitle },
+  { value: 'RouteComparison', label: t.routeComparisonTitle },
+] as const;
 
 export default function RoutesAndPoisScreen() {
   const navigation = useNavigation<NativeStackNavigationProp<RootStackParamList>>();
-  const theme = useV3Theme();
   const reduceMotion = useReducedMotion();
   const [section, setSection] = useState(0);
   const [openedPois, setOpenedPois] = useState(false);
@@ -56,16 +59,13 @@ export default function RoutesAndPoisScreen() {
   }, [pageSize.width]);
 
   useLayoutEffect(() => {
-    if (!isRoutes) return;
     navigation.setOptions({
       headerRight: () => (
-        <Pressable accessibilityRole="button" accessibilityLabel={t.routeImportTitle} style={styles.headerButton}
-          onPress={() => navigation.navigate('RouteImport')}>
-          <Icon name="routeAddStop" size={26} color={theme.text} />
-        </Pressable>
+        <PullDownButton compact label={t.routeActions} style={styles.headerButton}
+          choices={[...ROUTE_ACTIONS]} onSelect={action => navigation.navigate(action)} />
       ),
     });
-  }, [isRoutes, navigation, theme.text]);
+  }, [navigation]);
 
   function openGarmin() {
     if (!watch.garmin) return;
@@ -121,5 +121,5 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   controls: { width: '100%', maxWidth: 720, alignSelf: 'center', paddingHorizontal: 12, paddingTop: 4, gap: 6 },
   segment: { height: 44, alignSelf: 'stretch' },
-  headerButton: { minWidth: 44, minHeight: 44, alignItems: 'center', justifyContent: 'center' },
+  headerButton: { width: 44, height: 44 },
 });

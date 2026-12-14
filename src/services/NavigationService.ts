@@ -303,6 +303,7 @@ export async function removeRouteFromWatch(name: string): Promise<void> {
 // snapshot, not query-able rows) so it survives app restarts, not just navigation. Any real
 // write (uploadRoute, above) clears it immediately, same as before.
 const NAV_CACHE_KEY = 'sommet:cachedNavigation';
+let navigationRead: Promise<WatchNavigation> | undefined;
 
 /** The locally persisted copy of the watch's Routes/Waypoints, if any - for an instant
  * "On the watch" list before (or entirely without) a real watch round trip. */
@@ -322,10 +323,14 @@ async function clearNavigationCache(): Promise<void> {
 /** Read-only: the watch's own current Routes/Waypoints, for a real "On the watch" list -
  * matches desktop's own RouteService.onWatchRoutes/GarminService.onDeviceRoutes shape
  * (RoutesPage.qml). Reuses exportNavigationToGpx()'s own read half, just returns the rich
- * per-route/per-waypoint data instead of only a count + a combined GPX file. Always does a
- * real watch read (the "refresh what's new" half) - RouteScreen's own loadOnWatch() is what
- * shows getCachedNavigation()'s result first so this doesn't block the UI. */
-export async function readOnWatchNavigation(): Promise<WatchNavigation> {
+ * per-route/per-waypoint data instead of only a count + a combined GPX file. Overlapping
+ * readers share the same live snapshot so switching screens does not start a second BLE read. */
+export function readOnWatchNavigation(): Promise<WatchNavigation> {
+  navigationRead ??= readWatchNavigation().finally(() => { navigationRead = undefined; });
+  return navigationRead;
+}
+
+async function readWatchNavigation(): Promise<WatchNavigation> {
   await connect();
   try {
     // Ambit1/2 (Bluebird): no SBEM memory map (readNavBases is empty/wrong here). Waypoints

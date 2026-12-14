@@ -26,6 +26,14 @@ export function trackBandColor(palette: Record<string, string>, bands: object, b
   return band == null ? fallback : palette[AVL.bandColour(bands, band)] ?? fallback;
 }
 
+export function routeSlopeColors(samples: ElevationSample[], palette: Record<string, string>, fallback: string) {
+  const bands = slopeBands(samples);
+  return {
+    colors: bands.bands.slice(1).map(band => trackBandColor(palette, bands, band, fallback)),
+    hasSlope: bands.bands.some(band => band != null),
+  };
+}
+
 export function routeElevationSamples(points: RouteCoordinate[]): ElevationSample[] {
   let distanceM = 0;
   return points.map((point, index) => {
