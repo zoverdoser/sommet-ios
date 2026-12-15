@@ -234,8 +234,7 @@ final class AmbitBleModule: RCTEventEmitter {
 
       self.bleQueue.asyncAfter(deadline: .now() + kScanTimeoutSec) {
         if self.linkGeneration == generation && self.connectResolve != nil && !self.handshakeInFlight {
-          self.failConnect("SCAN_TIMEOUT",
-            "No Ambit3/Traverse/Kailash found — trigger \u{201C}Sync now\u{201D} / \u{201C}Pair Mobile App\u{201D} on the watch right before scanning; its advertising window is short.")
+          self.failConnect("SCAN_TIMEOUT", "No compatible watch found.")
           self.teardown(emitStatus: nil)
         }
       }

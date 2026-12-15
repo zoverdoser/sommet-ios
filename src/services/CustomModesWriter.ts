@@ -12,6 +12,7 @@ async function currentRegion(): Promise<Uint8Array> {
   return bytes;
 }
 import { base64ToBytes, bytesToBase64 } from './Base64';
+import { decodeSportModeName, encodeSportModeName } from './SportModeNames';
 import {
   readTag, fieldTypeName, FIELD_TYPE_VALUES, NAME_FIELD_WIDTH, SETTING_FIELD_OFFSETS,
   DEVICE_CUSTOM, EXERCISE_MODES, EXERCISE_MODES_MODE, EXERCISE_MODES_SETTING_NAME_LEN64,
@@ -28,42 +29,6 @@ import {
 // tag tree - never hardcoded/assumed from a prior read or a cached decode - and every write
 // re-reads afterward to confirm, the same "prove it, don't just trust the ACK" standard
 // AmbitSettingsWriter.ts's own writeSetting() already follows.
-
-const ISO8859_15_FROM_UNICODE: Record<number, number> = {
-  0x20AC: 0xA4, 0x0160: 0xA6, 0x0161: 0xA8, 0x017D: 0xB4,
-  0x017E: 0xB8, 0x0152: 0xBC, 0x0153: 0xBD, 0x0178: 0xBE,
-};
-
-function encodeIso885915(s: string): Uint8Array {
-  const out = new Uint8Array(s.length);
-  for (let i = 0; i < s.length; i++) {
-    const code = s.charCodeAt(i);
-    const mapped = ISO8859_15_FROM_UNICODE[code];
-    if (mapped !== undefined) {
-      out[i] = mapped;
-    } else if (code <= 0xFF) {
-      out[i] = code;
-    } else {
-      throw new Error(`"${s[i]}" (U+${code.toString(16)}) has no ISO-8859-15 representation`);
-    }
-  }
-  return out;
-}
-
-function decodeNameField(bytes: Uint8Array, offset: number, width: number): string {
-  let end = offset + width;
-  while (end > offset && bytes[end - 1] === 0) end--;
-  // Only used here to compare against a caller-supplied target name - matches
-  // decodeIso885915 in CustomModesReader.ts, kept local to avoid a circular import for
-  // what's a one-line function.
-  let s = '';
-  const ISO8859_15_TO_UNICODE: Record<number, number> = {
-    0xA4: 0x20AC, 0xA6: 0x0160, 0xA8: 0x0161, 0xB4: 0x017D,
-    0xB8: 0x017E, 0xBC: 0x0152, 0xBD: 0x0153, 0xBE: 0x0178,
-  };
-  for (let i = offset; i < end; i++) s += String.fromCharCode(ISO8859_15_TO_UNICODE[bytes[i]] ?? bytes[i]);
-  return s;
-}
 
 function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
@@ -108,7 +73,7 @@ function findNameOffsets(bytes: Uint8Array, name: string): number[] {
           const nameTag = readTag(bytes, subContent);
           if (nameTag && nameTag.tagId === EXERCISE_MODES_SETTING_NAME_LEN64) {
             const nameOff = subContent + 4;
-            if (decodeNameField(bytes, nameOff, NAME_FIELD_WIDTH) === target) offsets.push(nameOff);
+            if (decodeSportModeName(bytes, nameOff, NAME_FIELD_WIDTH).Name === target) offsets.push(nameOff);
           }
         }
         subCursor = subContent + subTag.length;
@@ -128,7 +93,7 @@ function findNameOffsets(bytes: Uint8Array, name: string): number[] {
             if (!innerTag) break;
             const innerContent = slotCursor + 4;
             if (innerTag.tagId === SPORT_MODE_SETTING_NAME_LEN64) {
-              if (decodeNameField(bytes, innerContent, innerTag.length) === target) offsets.push(innerContent);
+              if (decodeSportModeName(bytes, innerContent, innerTag.length).Name === target) offsets.push(innerContent);
             }
             slotCursor = innerContent + innerTag.length;
           }
@@ -167,7 +132,7 @@ function findSettingsBase(bytes: Uint8Array, modeName: string): number | null {
           const nameTag = readTag(bytes, subContent);
           if (nameTag && nameTag.tagId === EXERCISE_MODES_SETTING_NAME_LEN64) {
             const base = subContent + 4;
-            if (decodeNameField(bytes, base, NAME_FIELD_WIDTH) === modeName) return base;
+            if (decodeSportModeName(bytes, base, NAME_FIELD_WIDTH).Name === modeName) return base;
           }
         }
         subCursor = subContent + subTag.length;
@@ -245,7 +210,7 @@ function findFieldSettingOffset(bytes: Uint8Array, modeName: string, displayInde
       if (subTag.tagId === EXERCISE_MODES_MODE) {
         const nameTag = readTag(bytes, subContent);
         if (nameTag && nameTag.tagId === EXERCISE_MODES_SETTING_NAME_LEN64 &&
-            decodeNameField(bytes, subContent + 4, NAME_FIELD_WIDTH) === modeName) {
+            decodeSportModeName(bytes, subContent + 4, NAME_FIELD_WIDTH).Name === modeName) {
           let modeCursor = subContent;
           const modeEnd = subContent + subTag.length;
           while (modeCursor < modeEnd) {
@@ -286,7 +251,7 @@ export interface RenameModeResult {
  * SPORT_MODE_SETTING_NAME_LEN64 field of any multisport slot referencing it. Mirrors
  * custom_modes_rename_test.py exactly. */
 export async function renameMode(fromName: string, toName: string): Promise<RenameModeResult> {
-  const nameBytes = encodeIso885915(toName);
+  const nameBytes = encodeSportModeName(toName);
   if (nameBytes.length + 1 > NAME_FIELD_WIDTH) {
     return { ok: false, from: fromName, to: toName, offsets: [], bytesChanged: 0,
       error: `"${toName}" is ${nameBytes.length + 1} bytes encoded, doesn't fit in the ${NAME_FIELD_WIDTH}-byte field.` };

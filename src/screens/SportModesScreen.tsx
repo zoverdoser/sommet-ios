@@ -559,7 +559,7 @@ export default function SportModesScreen() {
           (delete needs the structural codec, so it shows only once `summary` has loaded). Icon +
           colour come from the mode's own ActivityID (the same table Calendar/Totals/log use),
           falling back to the generic glyph for an unknown id. André, 2026-08-17. */}
-      {modes && modes.map(mode => {
+      {modes && [...modes].sort((a, b) => a.settings.name.localeCompare(b.settings.name)).map(mode => {
         const name = mode.settings.name;
         const realCount = mode.displays.filter(d => !d.isBuiltIn).length;
         const activity = ACTIVITY_TYPES[mode.settings.activityId];

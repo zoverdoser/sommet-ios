@@ -20,6 +20,7 @@
 // SuuntoLink writes.)
 
 import { SPORT_MODE_ROWS, ActivityDefault } from './SportModeRows';
+import { decodeSportModeName, encodeSportModeName, type SportModeName } from './SportModeNames';
 
 // ─── BXml tag ids (verbatim from custom_modes.py) ─────────────────────────────────────────
 const DEVICE_CUSTOM = 0x003;
@@ -59,8 +60,7 @@ export interface IntervalSlot {
   Flags: number; Type: number; MaxLimit: number; MinLimit: number;
   Padding?: number; Len?: number; // only slot 0 (FULL) carries these
 }
-export interface Settings {
-  Name: string;
+export interface Settings extends SportModeName {
   ActivityID: number; CustomModeID: number; UseHw: number; AltiBaroMode: number;
   GpsPowerMode: number; RecordingInterval: number; Autolap: number; HrHigh: number;
   HrLow: number; HrLimitsUse: number; AutoStart: number; AutoPause: number;
@@ -74,8 +74,8 @@ export interface AppMeta { Timestamp1: number; Timestamp2: number }
 export interface ExerciseMode {
   Settings: Settings; Displays: Display[]; Rules: Rule[]; AppMeta: AppMeta | null;
 }
-export interface SportSlot {
-  Name: string; ActivityID: number; Exercises: number[]; Order: number | null; AppMeta: number | null;
+export interface SportSlot extends SportModeName {
+  ActivityID: number; Exercises: number[]; Order: number | null; AppMeta: number | null;
 }
 export interface DecodedRegion {
   formatType: number; exercise_modes: ExerciseMode[]; sport_modes: SportSlot[];
@@ -98,34 +98,18 @@ function readTag(b: Uint8Array, o: number): { tagId: number; length: number } | 
   return { tagId: u16(b, o), length: u16(b, o + 2) };
 }
 
-// ─── ISO-8859-15 (watch name encoding) ─────────────────────────────────────────────────────
-const ISO_TO_UNI: Record<number, number> = {
-  0xa4: 0x20ac, 0xa6: 0x0160, 0xa8: 0x0161, 0xb4: 0x017d, 0xb8: 0x017e, 0xbc: 0x0152, 0xbd: 0x0153, 0xbe: 0x0178,
-};
-const UNI_TO_ISO: Record<number, number> = {
-  0x20ac: 0xa4, 0x0160: 0xa6, 0x0161: 0xa8, 0x017d: 0xb4, 0x017e: 0xb8, 0x0152: 0xbc, 0x0153: 0xbd, 0x0178: 0xbe,
-};
-function decodeName(b: Uint8Array, offset: number, width: number): string {
-  let end = offset + width;
-  while (end > offset && b[end - 1] === 0) end--;
-  let s = '';
-  for (let i = offset; i < end; i++) s += String.fromCharCode(ISO_TO_UNI[b[i]] ?? b[i]);
-  return s;
-}
-function encodeNamePadded(name: string, width: number): number[] {
-  const out: number[] = [];
-  for (let i = 0; i < name.length && out.length < width; i++) {
-    const c = name.charCodeAt(i);
-    const mapped = UNI_TO_ISO[c];
-    out.push(mapped !== undefined ? mapped : (c <= 0xff ? c : 0x3f /* '?' like Python replace */));
-  }
-  while (out.length < width) out.push(0);
-  return out.slice(0, width);
+function encodeNamePadded({ Name, LegacyNameBytes }: SportModeName): number[] {
+  const originalName = LegacyNameBytes &&
+    decodeSportModeName(Uint8Array.from(LegacyNameBytes), 0, LegacyNameBytes.length).Name;
+  const bytes = LegacyNameBytes && originalName === Name
+    ? LegacyNameBytes.slice(0, NAME_SIZE)
+    : encodeSportModeName(Name, NAME_SIZE);
+  while (bytes.length < NAME_SIZE) bytes.push(0);
+  return bytes;
 }
 
 // ─── decode ─────────────────────────────────────────────────────────────────────────────
 function decodeSettings(b: Uint8Array, offset: number): Settings {
-  const name = decodeName(b, offset, NAME_SIZE);
   let cur = offset + NAME_SIZE;
   const raw: Record<string, number> = {};
   for (const f of SETTING_FIELDS) { raw[f] = u16(b, cur); cur += 2; }
@@ -143,7 +127,7 @@ function decodeSettings(b: Uint8Array, offset: number): Settings {
     }
   }
   return {
-    Name: name,
+    ...decodeSportModeName(b, offset, NAME_SIZE),
     ActivityID: raw.ActivityID,
     CustomModeID: raw.CustomModeIdLow | (raw.CustomModeIdHigh << 16),
     UseHw: raw.UseHw, AltiBaroMode: raw.AltiBaroMode, GpsPowerMode: raw.GpsPowerMode,
@@ -206,7 +190,7 @@ function decodeSportSlot(b: Uint8Array, offset: number, length: number): SportSl
   const slot: SportSlot = { Name: '', ActivityID: 0, Exercises: [], Order: null, AppMeta: null };
   while (cur < end) {
     const t = readTag(b, cur); if (!t) break; const c = cur + 4;
-    if (t.tagId === SPORT_MODE_SETTING_NAME_LEN64) slot.Name = decodeName(b, c, t.length);
+    if (t.tagId === SPORT_MODE_SETTING_NAME_LEN64) Object.assign(slot, decodeSportModeName(b, c, t.length));
     else if (t.tagId === SPORT_MODE_ACTIVITY_ID) slot.ActivityID = u16(b, c);
     else if (t.tagId === SPORT_MODE_EXERCISE) slot.Exercises.push(u16(b, c));
     else if (t.tagId === SPORT_MODE_ORDER && t.length === 4) slot.Order = u32(b, c);
@@ -247,7 +231,7 @@ export function decode(b: Uint8Array): DecodedRegion {
 
 // ─── encode (inverse of decode; mirrors custom_modes_write.py) ────────────────────────────
 function buildSettings(s: Settings): number[] {
-  const body: number[] = encodeNamePadded(s.Name, NAME_SIZE);
+  const body: number[] = encodeNamePadded(s);
   const values: Record<string, number> = {
     ActivityID: s.ActivityID, CustomModeIdLow: s.CustomModeID & 0xffff, CustomModeIdHigh: (s.CustomModeID >> 16) & 0xffff,
     UseHw: s.UseHw, AltiBaroMode: s.AltiBaroMode, GpsPowerMode: s.GpsPowerMode, RecordingInterval: s.RecordingInterval,
@@ -296,7 +280,7 @@ function buildMode(mode: ExerciseMode): number[] {
 }
 
 function buildSportSlot(slot: SportSlot): number[] {
-  let body = tag(SPORT_MODE_SETTING_NAME_LEN64, encodeNamePadded(slot.Name, NAME_SIZE));
+  let body = tag(SPORT_MODE_SETTING_NAME_LEN64, encodeNamePadded(slot));
   const a: number[] = []; pushU16(a, slot.ActivityID); body = body.concat(tag(SPORT_MODE_ACTIVITY_ID, a));
   for (const ex of slot.Exercises) { const e: number[] = []; pushU16(e, ex); body = body.concat(tag(SPORT_MODE_EXERCISE, e)); }
   const o: number[] = []; pushU32(o, slot.Order ?? 0); body = body.concat(tag(SPORT_MODE_ORDER, o));
@@ -352,6 +336,28 @@ const NEW_MODE_DISPLAYS: Display[] = [
   { Template: 295, Type: 15, Fields: [{ Index: 0, Type: 162, Shortcuts: [] }, { Index: 1, Type: 161, Shortcuts: [] }, { Index: 2, Type: 160, Shortcuts: [] }] },
 ];
 
+// SuuntoLink captures for Traverse (Jabiru) and Traverse Alpha (Loon) show the same new-mode
+// layout: one Type 10 screen and 15 built-in views. Mirrors sport_mode_manage.py.
+const TRAVERSE_FAMILY_NEW_MODE_DISPLAYS: Display[] = [
+  { Template: 260, Type: 10, Fields: [{ Index: 0, Type: 10, Shortcuts: [] }, { Index: 1, Type: 11, Shortcuts: [] }, { Index: 2, Type: 0, Shortcuts: [5] }] },
+  { Template: 260, Type: 46, Fields: [{ Index: 1, Type: 222, Shortcuts: [] }, { Index: 2, Type: 218, Shortcuts: [] }, { Index: 3, Type: 221, Shortcuts: [] }] },
+  { Template: 260, Type: 47, Fields: [{ Index: 1, Type: 219, Shortcuts: [] }, { Index: 2, Type: 220, Shortcuts: [] }, { Index: 3, Type: 221, Shortcuts: [] }] },
+  { Template: 336, Type: 7, Fields: [] },
+  { Template: 273, Type: 4, Fields: [{ Index: 0, Type: 8, Shortcuts: [] }, { Index: 1, Type: 8, Shortcuts: [] }, { Index: 2, Type: 0, Shortcuts: [16,  1,  65534] }] },
+  { Template: 291, Type: 5, Fields: [{ Index: 0, Type: 8, Shortcuts: [] }, { Index: 1, Type: 40, Shortcuts: [] }, { Index: 2, Type: 0, Shortcuts: [16,  1,  65534] }] },
+  { Template: 273, Type: 34, Fields: [{ Index: 0, Type: 8, Shortcuts: [] }, { Index: 1, Type: 16, Shortcuts: [] }, { Index: 2, Type: 0, Shortcuts: [8,  1,  65534] }] },
+  { Template: 305, Type: 19, Fields: [{ Index: 0, Type: 189, Shortcuts: [] }, { Index: 1, Type: 1, Shortcuts: [] }, { Index: 2, Type: 0, Shortcuts: [132,  2,  6,  133,  167,  68,  27,  156] }] },
+  { Template: 260, Type: 32, Fields: [{ Index: 0, Type: 184, Shortcuts: [] }, { Index: 1, Type: 7, Shortcuts: [] }, { Index: 2, Type: 0, Shortcuts: [13,  132,  18] }] },
+  { Template: 257, Type: 18, Fields: [{ Index: 1, Type: 184, Shortcuts: [] }, { Index: 2, Type: 14, Shortcuts: [] }, { Index: 3, Type: 7, Shortcuts: [] }] },
+  { Template: 260, Type: 31, Fields: [{ Index: 1, Type: 183, Shortcuts: [] }, { Index: 2, Type: 6, Shortcuts: [] }, { Index: 3, Type: 0, Shortcuts: [13,  132,  134] }] },
+  { Template: 257, Type: 17, Fields: [{ Index: 1, Type: 183, Shortcuts: [] }, { Index: 2, Type: 15, Shortcuts: [] }, { Index: 3, Type: 6, Shortcuts: [] }] },
+  { Template: 290, Type: 6, Fields: [{ Index: 0, Type: 24, Shortcuts: [] }, { Index: 1, Type: 25, Shortcuts: [] }, { Index: 2, Type: 0, Shortcuts: [50,  26,  16] }] },
+  { Template: 257, Type: 65, Fields: [{ Index: 1, Type: 195, Shortcuts: [] }, { Index: 2, Type: 196, Shortcuts: [] }, { Index: 3, Type: 197, Shortcuts: [] }] },
+  { Template: 307, Type: 39, Fields: [{ Index: 1, Type: 214, Shortcuts: [] }, { Index: 2, Type: 215, Shortcuts: [] }, { Index: 3, Type: 132, Shortcuts: [] }] },
+  { Template: 308, Type: 45, Fields: [{ Index: 1, Type: 214, Shortcuts: [] }, { Index: 2, Type: 216, Shortcuts: [] }, { Index: 3, Type: 217, Shortcuts: [] }] },
+];
+const isTraverseFamily = (variant: string) => variant === 'Jabiru' || variant === 'Loon';
+
 // ─── catalogue lookups ─────────────────────────────────────────────────────────────────
 export interface Limits {
   maxSportModes: number; maxMultisportModes: number; supportsMultisportModes: boolean;
@@ -363,7 +369,7 @@ export function variantLimits(variant = SPORT_MODE_ROWS.defaultVariant): Limits 
     maxSportModes: v.maxSportModes, maxMultisportModes: v.maxMultisportModes,
     supportsMultisportModes: v.supportsMultisportModes,
     minLegs: SPORT_MODE_ROWS.limits.minMultisportLegs, maxLegs: SPORT_MODE_ROWS.limits.maxMultisportLegs,
-    maxNameLength: variant === 'Jabiru' || variant === 'Loon' ? 16 : 63, // getMaxNameLength (ticket 08)
+    maxNameLength: isTraverseFamily(variant) ? 16 : 63, // SuuntoLink getMaxNameLength
   };
 }
 function activityDefaults(activityId: number, variant: string): ActivityDefault {
@@ -416,12 +422,16 @@ function resolveLegs(d: DecodedRegion, legs: (string | number)[]): number[] {
 
 function newExerciseMode(name: string, activityId: number, variant: string, modeId: number, accelerometer: boolean, now: number): ExerciseMode {
   const d = activityDefaults(activityId, variant);
+  const traverse = isTraverseFamily(variant);
   return {
     Displays: [], Rules: [], AppMeta: { Timestamp1: now, Timestamp2: 0 },
     Settings: {
-      Name: name, ActivityID: activityId, UseHw: useHwFor(d, accelerometer), AltiBaroMode: d.altiBaroProfile,
+      Name: name, ActivityID: activityId, UseHw: useHwFor(d, accelerometer),
+      // SuuntoLink writes 0 on the Vertical (Kaka), whose editor has no alti-baro selector.
+      AltiBaroMode: variant === 'Kaka' ? 0 : d.altiBaroProfile,
       GpsPowerMode: d.gpsInterval, RecordingInterval: d.recordingInterval, Autolap: 0,
-      HrHigh: 0, HrLow: 0, HrLimitsUse: 0, AutoStart: 0, AutoPause: 0, AutoScrolling: 0,
+      HrHigh: traverse ? 170 : 0, HrLow: traverse ? 120 : 0,
+      HrLimitsUse: 0, AutoStart: 0, AutoPause: 0, AutoScrolling: 0,
       IntTimerFlags: 0, IntTimerCount: 99, CustomModeID: modeId, IntervalSlots: clone(NEW_MODE_INTERVAL_SLOTS),
     },
   };
@@ -439,7 +449,7 @@ export function createSportMode(decoded: DecodedRegion, name: string, activityId
   const { used } = counts(decoded);
   if (used >= limits.maxSportModes) throw new LimitError(`${used}/${limits.maxSportModes} sport modes already used - delete one first. Multisport combos count toward this limit too.`);
   if (!name) throw new LimitError('a sport mode needs a name');
-  if (utf8len(name) > limits.maxNameLength) throw new LimitError(`name is longer than ${limits.maxNameLength} bytes`);
+  if (encodeSportModeName(name).length > limits.maxNameLength) throw new LimitError(`name is longer than ${limits.maxNameLength} bytes`);
   if (decoded.exercise_modes.some(m => m.Settings.Name === name)) throw new LimitError(`a sport mode named ${JSON.stringify(name)} already exists`);
   if (SPORT_MODE_ROWS.multisportActivities.includes(activityId)) throw new LimitError(`activity ${activityId} is a multisport container - use create-multisport`);
 
@@ -452,7 +462,7 @@ export function createSportMode(decoded: DecodedRegion, name: string, activityId
 
   const commit = clone(touch);
   const fresh = commit.exercise_modes[commit.exercise_modes.length - 1];
-  fresh.Displays = clone(NEW_MODE_DISPLAYS);
+  fresh.Displays = clone(isTraverseFamily(variant) ? TRAVERSE_FAMILY_NEW_MODE_DISPLAYS : NEW_MODE_DISPLAYS);
   fresh.AppMeta = { Timestamp1: now, Timestamp2: now + STAMP_GAP_SECONDS };
 
   const link = clone(commit);
@@ -488,7 +498,7 @@ export function createMultisport(decoded: DecodedRegion, name: string, activityI
   if (used >= limits.maxSportModes) throw new LimitError(`${used}/${limits.maxSportModes} sport modes already used - a multisport mode needs one of those slots too`);
   if (!SPORT_MODE_ROWS.multisportActivities.includes(activityId)) throw new LimitError(`activity ${activityId} cannot hold several sports; pick one of ${SPORT_MODE_ROWS.multisportActivities.join(', ')} (Multisport, Triathlon, Adventure racing)`);
   if (!name) throw new LimitError('a multisport mode needs a name');
-  if (utf8len(name) > limits.maxNameLength) throw new LimitError(`name is longer than ${limits.maxNameLength} bytes`);
+  if (encodeSportModeName(name).length > limits.maxNameLength) throw new LimitError(`name is longer than ${limits.maxNameLength} bytes`);
   if (decoded.sport_modes.some(s => s.Name === name)) throw new LimitError(`a mode named ${JSON.stringify(name)} already exists`);
 
   const resolved = resolveLegs(decoded, legs);
@@ -509,7 +519,7 @@ export function editMultisport(decoded: DecodedRegion, name: string, opts: EditO
   const out = clone(decoded);
   const target = out.sport_modes[index];
   if (opts.newName !== undefined) {
-    if (utf8len(opts.newName) > limits.maxNameLength) throw new LimitError(`name is longer than ${limits.maxNameLength} bytes`);
+    if (encodeSportModeName(opts.newName).length > limits.maxNameLength) throw new LimitError(`name is longer than ${limits.maxNameLength} bytes`);
     if (out.sport_modes.some((s, i) => i !== index && s.Name === opts.newName)) throw new LimitError(`a mode named ${JSON.stringify(opts.newName)} already exists`);
     target.Name = opts.newName;
   }
@@ -534,8 +544,6 @@ export function deleteMultisport(decoded: DecodedRegion, name: string): DecodedR
   out.sport_modes.splice(index, 1);
   return [out];
 }
-
-function utf8len(s: string): number { let n = 0; for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i); n += c < 0x80 ? 1 : c < 0x800 ? 2 : 3; } return n; }
 
 // A menu-ordered summary for the UI, mirroring sport_mode_manage.describe()'s data.
 export interface ModeSummary { order: number; name: string; activityId: number; multisport: boolean; legs: string[]; usedBy: string[] }

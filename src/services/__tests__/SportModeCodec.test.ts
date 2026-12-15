@@ -89,4 +89,24 @@ describe('SportModeCodec', () => {
     expect(bytesEqual(got, want.subarray(0, got.length))).toBe(true);
     expect(want.subarray(got.length).every(x => x === 0xff)).toBe(true);
   });
+
+  test.each(['Jabiru', 'Loon'])('%s new modes use the Traverse displays and heart-rate bounds', variant => {
+    const before: DecodedRegion = { formatType: 2, exercise_modes: [], sport_modes: [] };
+    const [, committed] = createSportMode(before, 'New mode', 1, { variant });
+    const [mode] = decode(encodeBody(committed)).exercise_modes;
+
+    expect(mode.Displays.map(display => display.Type)).toEqual([
+      10, 46, 47, 7, 4, 5, 34, 19, 32, 18, 31, 17, 6, 65, 39, 45,
+    ]);
+    expect(mode.Settings).toMatchObject({ HrHigh: 170, HrLow: 120, HrLimitsUse: 0 });
+  });
+
+  test('a Vertical writes alti-baro mode 0 even for an activity with a nonzero default', () => {
+    const before: DecodedRegion = { formatType: 2, exercise_modes: [], sport_modes: [] };
+    const [vertical] = createSportMode(before, 'New mode', 1, { variant: 'Kaka' });
+    const [peak] = createSportMode(before, 'New mode', 1, { variant: 'Emu' });
+
+    expect(decode(encodeBody(vertical)).exercise_modes[0].Settings.AltiBaroMode).toBe(0);
+    expect(decode(encodeBody(peak)).exercise_modes[0].Settings.AltiBaroMode).toBe(2);
+  });
 });

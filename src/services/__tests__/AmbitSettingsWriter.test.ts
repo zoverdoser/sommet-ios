@@ -66,6 +66,21 @@ test.each([
   expect(sent.entries.map(([entryId, data]) => [entryId, Array.from(data)])).toEqual([[0x02, [0]], [id, [1]]]);
 });
 
+test('Vertical general writes carry its vibration entry when editing another setting', async () => {
+  mockWatch = build([[0x03, [2]], [0x27, [0]]]);
+  expect(await writeSetting('display_dark', 1, VERTICAL_SETTINGS_FIELDS, 'vertical')).toMatchObject({ ok: true });
+  expect(splitEntries(mockWrites[0])!.entries.map(([id, data]) => [id, Array.from(data)]))
+    .toEqual([[0x27, [1]], [0x03, [2]]]);
+});
+
+test('Vertical vibration can be changed and confirmed by a re-read', async () => {
+  mockWatch = build([[0x03, [2]], [0x27, [0]]]);
+  expect(await writeSetting('vibration', 1, VERTICAL_SETTINGS_FIELDS, 'vertical'))
+    .toMatchObject({ ok: true, previousValue: 2, confirmedValue: 1 });
+  expect(splitEntries(mockWrites[0])!.entries.map(([id, data]) => [id, Array.from(data)]))
+    .toEqual([[0x27, [0]], [0x03, [1]]]);
+});
+
 describe('Kailash settings', () => {
   it("lists the 7R app's settings and nothing else", () => {
     // The 7R app's settings screen (assets/APK/kailash/IMG_2741/2742), the NotificationsOff its

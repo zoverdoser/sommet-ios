@@ -104,17 +104,18 @@ const fr = {
   homeConnectingAmbit: 'Connexion à la montre…',
   // iOS : sous le message d'erreur de connexion BLE (le titre porte déjà la cause, ex.
   // « Bluetooth désactivé »), une consigne d'action valable pour toutes les causes.
-  homeBleErrorSubIos: 'Vérifiez que le Bluetooth est activé, lancez la synchro sur votre montre, puis appuyez sur Réessayer.',
+  homeBleErrorSubIos: 'Vérifiez que le Bluetooth est activé. Touchez Réessayer pour voir les instructions pour votre montre.',
+  homeBleWatchNotFound: 'Aucune montre compatible détectée.',
   homeConnectRetryBtn: 'Réessayer',
   homeBleConnectBtn: 'Associer en Bluetooth',
   homeBleConnectWatchBtn: (name: string) => `Connecter ${name} en Bluetooth`,
   // Real bug, 2026-08-21: a live BLE link can drop on its own (watch-driven, short-lived
   // session) with no user action — this message + the existing connect-error retry UI is
   // what the user now sees instead of a silently stale "Connected" label.
-  homeBleDisconnectedError: 'La montre a fermé la liaison Bluetooth. Sur la montre, choisissez « Sync now », puis touchez « Connecter … en Bluetooth ».',
-  homeBleAdapterOffError: 'Le Bluetooth de cet appareil a été coupé. Rallumez-le, choisissez « Sync now » sur la montre, puis touchez « Connecter … en Bluetooth ».',
-  homeBleSessionEnded: 'La montre a terminé la session Bluetooth. Choisissez « Sync now » sur la montre : Sommet se reconnecte tout seul.',
-  watchBleClosedError: 'La montre a fermé la liaison Bluetooth. Sur la montre, choisissez « Sync now », puis touchez « Connecter … en Bluetooth » dans Accueil, et réessayez.',
+  homeBleDisconnectedError: 'La montre a fermé la liaison Bluetooth. Sur une Ambit3 ou une Traverse, choisissez « Sync now », puis touchez « Connecter … en Bluetooth ». Une Kailash se reconnecte d’elle-même.',
+  homeBleAdapterOffError: 'Le Bluetooth de cet appareil a été coupé. Rallumez-le. Sur une Ambit3 ou une Traverse, choisissez « Sync now », puis touchez « Connecter … en Bluetooth ». Une Kailash se reconnecte d’elle-même.',
+  homeBleSessionEnded: 'La montre a terminé la session Bluetooth. Sur une Ambit3 ou une Traverse, choisissez « Sync now ». Une Kailash se reconnecte d’elle-même, parfois après un moment.',
+  watchBleClosedError: 'La montre a fermé la liaison Bluetooth. Pour une Ambit3 ou une Traverse, choisissez « Sync now » sur la montre, puis reconnectez-la depuis l’accueil. Une Kailash se reconnecte d’elle-même. Réessayez une fois la montre connectée.',
   sportModesBackupFailed: 'Impossible d’enregistrer une copie des modes sport de la montre, rien n’a été écrit',
   homePairWatchPill: 'Associer',
   homeForgetWatchBtn: 'Oublier un appareil Bluetooth',
@@ -127,9 +128,8 @@ const fr = {
   homeForgetWatchSettings: 'Ouvrir les réglages Bluetooth',
   homeBleReadyTitle: 'Prêt à associer',
   homeBleReadyMsg:
-    "Sur la montre : menu « Pair Mobile App » (première association) ou « Sync now » " +
-    "(déjà associée) maintenant — la fenêtre Bluetooth de la montre ne reste " +
-    "active que quelques secondes. Ambit3, Traverse et Kailash, expérimental.",
+    'Sur une Ambit3 ou une Traverse, choisissez « Pair Mobile App » lors de la première association ou « Sync now » si la montre est déjà associée.\n' +
+    'Sur une Kailash, ouvrez Options › CONNECTIVITY et choisissez « Pair MobileApp? ». Après l’association, la montre se reconnecte d’elle-même.',
   homeBleReadyBtn: 'Prêt',
   homeConnectingBle: 'Connexion Bluetooth…',
   homeActivitiesBtn: 'ACTIVITÉS',
@@ -1121,14 +1121,15 @@ const en: typeof fr = {
   homeConnectingAmbit: 'Connecting to watch…',
   // iOS: shown under a BLE connect error (the title already carries the cause, e.g.
   // "Bluetooth is off or unavailable") — an action that's right for every cause.
-  homeBleErrorSubIos: 'Check that Bluetooth is on, trigger Sync on your watch, then tap Retry.',
+  homeBleErrorSubIos: 'Check that Bluetooth is on. Tap Retry to see instructions for your watch.',
+  homeBleWatchNotFound: 'No compatible watch found.',
   homeConnectRetryBtn: 'Retry',
   homeBleConnectBtn: 'Pair via Bluetooth',
   homeBleConnectWatchBtn: (name: string) => `Connect ${name} via Bluetooth`,
-  homeBleDisconnectedError: 'The watch closed the Bluetooth link. Choose "Sync now" on the watch, then tap "Connect … via Bluetooth".',
-  homeBleAdapterOffError: 'Bluetooth was turned off on this device. Turn it back on, choose "Sync now" on the watch, then tap "Connect … via Bluetooth".',
-  homeBleSessionEnded: 'The watch ended the Bluetooth session. Choose "Sync now" on the watch and Sommet reconnects by itself.',
-  watchBleClosedError: 'The watch closed the Bluetooth link. Choose "Sync now" on the watch, tap "Connect … via Bluetooth" on Home, then try again.',
+  homeBleDisconnectedError: 'The watch closed the Bluetooth link. On an Ambit3 or Traverse, choose “Sync now”, then tap “Connect … via Bluetooth”. A Kailash reconnects on its own.',
+  homeBleAdapterOffError: 'Bluetooth was turned off on this device. Turn it back on. On an Ambit3 or Traverse, choose “Sync now”, then tap “Connect … via Bluetooth”. A Kailash reconnects on its own.',
+  homeBleSessionEnded: 'The watch ended the Bluetooth session. Choose “Sync now” on an Ambit3 or Traverse. A Kailash reconnects on its own, which may take a moment.',
+  watchBleClosedError: 'The watch closed the Bluetooth link. For an Ambit3 or Traverse, choose “Sync now” on the watch, then reconnect from Home. A Kailash reconnects on its own. Try again once the watch is connected.',
   sportModesBackupFailed: 'Could not save a copy of the watch’s sport modes, so nothing was written',
   homePairWatchPill: 'Pair',
   homeForgetWatchBtn: 'Forget Bluetooth device',
@@ -1141,9 +1142,8 @@ const en: typeof fr = {
   homeForgetWatchSettings: 'Open Bluetooth settings',
   homeBleReadyTitle: 'Ready to pair',
   homeBleReadyMsg:
-    "On the watch: menu \"Pair Mobile App\" (first pairing) or \"Sync now\" (already " +
-    "paired) now — the watch's Bluetooth window only stays open for a few " +
-    "seconds. Ambit3, Traverse, and Kailash, experimental.",
+    'On an Ambit3 or Traverse, choose “Pair Mobile App” for first pairing or “Sync now” if already paired.\n' +
+    'On a Kailash, open Options › CONNECTIVITY and choose “Pair MobileApp?” to pair. The watch then reconnects on its own.',
   homeBleReadyBtn: 'Ready',
   homeConnectingBle: 'Connecting via Bluetooth…',
   homeActivitiesBtn: 'ACTIVITIES',

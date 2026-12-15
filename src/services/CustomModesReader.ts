@@ -9,6 +9,8 @@
 // IDs, FIELD_TYPES and SETTING_FIELDS below are copied verbatim from that file - not
 // re-derived - to avoid any risk of silent divergence between the two decoders.
 
+import { decodeSportModeName } from './SportModeNames';
+
 export const DEVICE_CUSTOM = 0x003;
 export const EXERCISE_MODES = 0x100;
 export const EXERCISE_MODES_MODE = 0x101;
@@ -275,26 +277,6 @@ export function readTag(bytes: Uint8Array, offset: number): Tag | null {
   return { tagId, length };
 }
 
-// ISO-8859-15 (not plain ISO-8859-1 / Latin-1): CustomModes names are encoded this way on
-// the watch. Differs from Latin-1 at exactly 8 code points (the euro sign and a handful of
-// accented letters) - everything else is a direct byte<->code-point mapping.
-const ISO8859_15_TO_UNICODE: Record<number, number> = {
-  0xA4: 0x20AC, 0xA6: 0x0160, 0xA8: 0x0161, 0xB4: 0x017D,
-  0xB8: 0x017E, 0xBC: 0x0152, 0xBD: 0x0153, 0xBE: 0x0178,
-};
-
-export function decodeIso885915(bytes: Uint8Array): string {
-  let s = '';
-  for (const b of bytes) s += String.fromCharCode(ISO8859_15_TO_UNICODE[b] ?? b);
-  return s;
-}
-
-function decodeNameField(bytes: Uint8Array, offset: number, width: number): string {
-  let end = offset + width;
-  while (end > offset && bytes[end - 1] === 0) end--;
-  return decodeIso885915(bytes.subarray(offset, end));
-}
-
 export interface ExerciseModeSettings {
   name: string;
   activityId: number;
@@ -308,7 +290,7 @@ export interface ExerciseModeSettings {
 }
 
 function decodeSettings(bytes: Uint8Array, offset: number): ExerciseModeSettings {
-  const name = decodeNameField(bytes, offset, NAME_FIELD_WIDTH);
+  const { Name: name } = decodeSportModeName(bytes, offset, NAME_FIELD_WIDTH);
   const at = (field: string) => offset + SETTING_FIELD_OFFSETS[field];
   const u16 = (o: number) => bytes[o] | (bytes[o + 1] << 8);
   return {
@@ -419,12 +401,8 @@ function decodeDisplay(bytes: Uint8Array, offset: number, length: number): Displ
   return display;
 }
 
-// Which displays are the user's own screens: the ones whose Type is 10, as the desktop has
-// counted them since 2026-08-12 (tools/custom_modes.py user_display_count). Across 1329 modes in
-// assets/pcap the Type-10 displays are always a contiguous prefix. This replaced matching the
-// end of the list against two known built-in "tails": a mode whose list ended any other way
-// (one without the guidance display, for example) had all its built-in views counted as
-// screens, and showed "8/8" where the watch has 5.
+// Type 10 is the standard user screen. Type 33 is also editable, as SuuntoLink shows for
+// the second screen of the factory Hiking mode on the Traverse Alpha.
 export const USER_DISPLAY_TYPE = 10;
 
 /** Mutates each display in place with its screenNumber (1-based, null for a built-in view)
@@ -432,7 +410,7 @@ export const USER_DISPLAY_TYPE = 10;
  * (the index the writers address) never changes. */
 function numberDisplays(displays: Display[]): void {
   displays.forEach((d, i) => {
-    d.isBuiltIn = d.type !== USER_DISPLAY_TYPE;
+    d.isBuiltIn = d.type !== USER_DISPLAY_TYPE && d.type !== 33;
     d.screenNumber = d.isBuiltIn ? null : i + 1;
   });
 }
@@ -490,7 +468,7 @@ function decodeSportModeSlot(bytes: Uint8Array, offset: number, length: number):
     if (!tag) break;
     const content = cursor + 4;
     if (tag.tagId === SPORT_MODE_SETTING_NAME_LEN64) {
-      slot.name = decodeNameField(bytes, content, tag.length);
+      slot.name = decodeSportModeName(bytes, content, tag.length).Name;
     } else if (tag.tagId === SPORT_MODE_ACTIVITY_ID) {
       slot.activityId = bytes[content] | (bytes[content + 1] << 8);
     } else if (tag.tagId === SPORT_MODE_EXERCISE) {

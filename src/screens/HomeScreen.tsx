@@ -667,19 +667,13 @@ export default function HomeScreen() {
   // phase==='connected'/deviceType==='ambit' target state) so the existing
   // action tiles — including Routes, which is where the real BLE send/export
   // UI lives — become reachable the same way a cable connection already does.
-  // Ambit3/Traverse only; unlike Garmin/Ambit-over-USB this needs the user to
-  // trigger the watch's own menu action first, right before scanning, since
-  // its BLE advertising window is short (same reasoning as RouteScreen.tsx's
-  // waitForSyncNowTap).
+  // On Ambit3/Traverse, the user triggers the watch's menu action during the scan because the
+  // advertising window is short. A Kailash pairs from Connectivity and calls back on its own.
   // `targetAddress` (multi-watch switcher, 2026-08-16): when the user picked a specific paired
   // watch, pin the scan to that one so another paired watch soliciting nearby can't be grabbed
   // instead. Omitted (generic Bluetooth button) → connect to the first compatible watch found.
   async function handleBleConnect(targetAddress?: string) {
-    // Straight to scanning — no confirmation dialog. The scan already waits ~15 s
-    // (SCAN_TIMEOUT_MS in AmbitBleModule.kt), which is the watch's advertising
-    // window, so the user just triggers "Pair Mobile App"/"Sync now" on the watch
-    // while "Connecting via Bluetooth…" is showing. Removing the extra tap loses
-    // no function (the old t.homeBleReadyMsg guidance now lives on that screen).
+    // Start scanning immediately. The connecting screen shows each model's pairing steps.
     stopSearchTimers();
     setDeviceType('ambit');
     setBleAttempt(true);
@@ -732,7 +726,7 @@ export default function HomeScreen() {
       bleConnectedRef.current = false;
       setBleTransportActive(false);
       setConnectedBleAddress(null);
-      setConnectError(e?.message ?? t.unknownError);
+      setConnectError(e?.code === 'SCAN_TIMEOUT' ? t.homeBleWatchNotFound : (e?.message ?? t.unknownError));
       setPhase('connect-error');
     }
   }
