@@ -3,6 +3,7 @@
 // Permet à SyncService et aux exports d'être indépendants du hardware.
 
 import { SyncProgressEvent } from '../../native/AmbitUsbModule';
+import type { LoggedRuleOutputs, RuleLabels } from '../RuleOutputs';
 
 export interface DeviceInfo {
   name: string;
@@ -29,6 +30,10 @@ export interface DeviceProvider {
    *  build FIT natively omits it and the caller falls back to a GPX→FIT conversion. Must be called
    *  right after getLogs() (reads the same native cache; does not re-read the watch). */
   getLogFits?(): Promise<string[]>;
+
+  /** Cached Suunto App outputs aligned with the moves returned by the latest getLogs(). */
+  getLogRuleOutputs?(): Promise<Array<LoggedRuleOutputs | null>>;
+  readRuleLabels?(): Promise<RuleLabels | undefined>;
 
   /** S'abonne aux événements de progression pendant getLogs(). Retourne une fonction de désinscription. */
   onSyncProgress(callback: (event: SyncProgressEvent) => void): () => void;

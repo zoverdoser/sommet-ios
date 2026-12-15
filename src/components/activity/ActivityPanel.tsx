@@ -15,6 +15,8 @@ import { useThemeMode } from '../../theme/ThemeModeContext';
 import { useNavigation } from '@react-navigation/native';
 import { Button } from '../ui/primitives';
 import { splitMove } from '../../services/SplitMove';
+import { readRuleOutputs } from '../../services/GpxService';
+import RuleOutputChart from './RuleOutputChart';
 // Shared with the desktop (edit shared/, then tools/gen_activity_view.py): what each sport shows
 // and the maths behind it - the same files the desktop's QML runs.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -50,6 +52,29 @@ function Seg({ label, on, onPress, t }: { label: string; on: boolean; onPress: (
   );
 }
 
+function MetricToggle({ label, checked, onPress, color, theme }: {
+  label: string; checked: boolean; onPress: () => void; color: string; theme: V3Colors;
+}) {
+  return (
+    <TouchableOpacity
+      onPress={onPress} activeOpacity={0.8} accessibilityRole="checkbox"
+      accessibilityLabel={label} accessibilityState={{ checked }}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 7, minHeight: 44, paddingHorizontal: 10,
+               marginRight: 6, marginBottom: 6, borderRadius: 9, borderWidth: 1,
+               borderColor: checked ? color : theme.borderStrong, backgroundColor: checked ? theme.cardNested : theme.card }}
+    >
+      <View style={{ width: 16, height: 16, borderRadius: 4, borderWidth: 1, alignItems: 'center',
+                    justifyContent: 'center', borderColor: checked ? color : theme.mutedText }}>
+        {checked && <Text style={{ color: theme.text, fontSize: 11, lineHeight: 14, fontWeight: '700' }}>✓</Text>}
+      </View>
+      <View style={{ width: 13, height: 3, borderRadius: 2, backgroundColor: color }} />
+      <Text style={{ fontSize: 12, color: checked ? theme.text : theme.mutedText, fontWeight: checked ? '700' : '500' }}>
+        {label}
+      </Text>
+    </TouchableOpacity>
+  );
+}
+
 export default function ActivityPanel({ activity, meta, points, weatherMetrics = [], hasMap, mapView, mapColourMode, onMapColours, onHover, onStretch, onColoured }: Props) {
   const t = useV3Theme();
   const { isDark } = useThemeMode();
@@ -79,6 +104,7 @@ export default function ActivityPanel({ activity, meta, points, weatherMetrics =
   const [swimY, setSwimY] = useState<'len' | 'pace'>('len');
   const [swimColour, setSwimColour] = useState<'stroke' | 'speed'>('stroke');
   const [swimHr, setSwimHr] = useState(false);
+  const [ruleOutputs, setRuleOutputs] = useState<{ id: string; series: Awaited<ReturnType<typeof readRuleOutputs>> }>();
 
   // ---- load
   useEffect(() => {
@@ -97,6 +123,14 @@ export default function ActivityPanel({ activity, meta, points, weatherMetrics =
       .finally(() => alive && setLoading(false));
     return () => { alive = false; };
   }, [activity.id, activity.gpx_path]);   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const activityId = activity.id;
+  useEffect(() => {
+    let alive = true;
+    readRuleOutputs(activityId).then(series => { if (alive) setRuleOutputs({ id: activityId, series }); });
+    return () => { alive = false; };
+  }, [activityId, activity.synced_at]);
+  const ruleSeries = ruleOutputs?.id === activityId ? ruleOutputs.series : [];
 
   const zones = useMemo(() => AVL.zonesFor(zoneGroups, sport), [zoneGroups, sport]);
   const colourModes = useMemo(() => {
@@ -388,9 +422,10 @@ export default function ActivityPanel({ activity, meta, points, weatherMetrics =
           {!!error && <Text style={[s.caption, { marginTop: 10 }]}>{error}</Text>}
         </View>)}
 
-      {showCharts && (
+      {(showCharts || ruleSeries.length > 0) && (
         <View style={s.card}>
           <Text accessibilityRole="header" style={[s.sectionTitle, s.cardHeading]}>Activity Charts</Text>
+          {showCharts && <>
           {swimMode ? (
             <View style={s.wrapRow}>
               <Seg t={t} label="Time per length" on={swimY === 'len'} onPress={() => setSwimY('len')} />
@@ -401,13 +436,17 @@ export default function ActivityPanel({ activity, meta, points, weatherMetrics =
             </View>
           ) : (
             <>
-              {selectableChans.length > 0 && <View style={s.wrapRow}>
-                {selectableChans.map(c => <Seg key={c.id} t={t} label={c.label} on={!!chanOn[c.id]} onPress={() => {
-                  const on = !chanOn[c.id];
-                  setChanOn(o => ({ ...o, [c.id]: on }));
-                  if (on) setFocusId(c.id); else if (focusId === c.id) setFocusId('');
-                }} />)}
-              </View>}
+              {selectableChans.length > 0 && <>
+                {selectableChans.length > 1 && <Text style={s.metricHint}>Select one or more metrics to overlay them.</Text>}
+                <View style={s.wrapRow}>
+                  {selectableChans.map(c => <MetricToggle key={c.id} theme={t} label={c.label}
+                    color={colors[c.color as keyof typeof colors] || t.primary} checked={!!chanOn[c.id]} onPress={() => {
+                      const on = !chanOn[c.id];
+                      setChanOn(o => ({ ...o, [c.id]: on }));
+                      if (on) setFocusId(c.id); else if (focusId === c.id) setFocusId('');
+                    }} />)}
+                </View>
+              </>}
               <View style={s.wrapRow}>
                 {!!st?.streams?.dist && sc.chart?.x !== 'time' && (<>
                   <Seg t={t} label="Distance" on={xDist} onPress={() => setXDist(true)} />
@@ -455,6 +494,13 @@ export default function ActivityPanel({ activity, meta, points, weatherMetrics =
             <Text style={s.caption}>{st.sets.length} sets between rests at the wall. Longest non-stop: {st.longest_nonstop_m} m.</Text>)}
           {AVL.workoutLines(st).map((w: { start_s: number; text: string }) => (
             <Text key={w.start_s} style={[s.caption, { color: t.text }]}>{w.text}</Text>))}
+          </>}
+          {ruleSeries.length > 0 && (
+            <View style={showCharts ? s.ruleOutputs : undefined}>
+              <Text accessibilityRole="header" style={s.sectionTitle}>Suunto App outputs</Text>
+              {ruleSeries.map(series => <RuleOutputChart key={`${activityId}:${series.slot}`} series={series} theme={t} />)}
+            </View>
+          )}
         </View>)}
 
       {pressedLaps && (
@@ -510,6 +556,8 @@ const styles = (t: V3Colors) => StyleSheet.create({
   zoneTitle: { fontSize: 13, fontWeight: '700', color: t.text, marginBottom: 6 },
   zoneBar: { flexDirection: 'row', marginVertical: 6 },
   caption: { fontSize: 11, color: t.mutedText, marginTop: 4 },
+  metricHint: { fontSize: 12, color: t.mutedText, marginBottom: 6 },
+  ruleOutputs: { marginTop: 12, paddingTop: 12, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: t.border },
   zoomInfo: { flexDirection: 'row', alignItems: 'center', marginBottom: 4 },
   lapRow: { flexDirection: 'row', paddingVertical: 7, borderBottomWidth: 1, borderBottomColor: t.border },
   lapCell: { flex: 1, fontSize: 12, color: t.text, textAlign: 'right' },

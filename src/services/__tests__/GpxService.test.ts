@@ -4,11 +4,13 @@ jest.mock('react-native-fs', () => ({
   DocumentDirectoryPath: '/data/user/0/app/mockFiles',
   exists: jest.fn(async (p: string) => mockFiles.has(p) || p.endsWith('/activities')),
   mkdir: jest.fn(async () => {}),
+  readFile: jest.fn(async (p: string) => mockFiles.get(p)),
   writeFile: jest.fn(async (p: string, data: string) => { mockFiles.set(p, data); }),
+  unlink: jest.fn(async (p: string) => { mockFiles.delete(p); }),
 }));
 
 import RNFS from 'react-native-fs';
-import { activityExists, activityFileStem, writeFitFile, writeGpxFile } from '../GpxService';
+import { activityExists, activityFileStem, deleteGpxFile, readRuleOutputs, removeRuleOutputs, writeFitFile, writeGpxFile, writeRuleOutputs } from '../GpxService';
 
 beforeEach(() => { mockFiles.clear(); jest.clearAllMocks(); });
 
@@ -34,4 +36,16 @@ test('an existing file is not overwritten unless asked', async () => {
   await writeGpxFile('icu:i1', 'first', true);
   expect(await writeGpxFile('icu:i1', 'second')).toBeNull();
   expect(mockFiles.get('/data/user/0/app/mockFiles/activities/icu_i1.gpx')).toBe('first');
+});
+
+test('Suunto App outputs survive GPX cache eviction and can be deleted with the activity', async () => {
+  const id = '20240615T093000';
+  const path = await writeGpxFile(id, '<gpx/>');
+  const series = { label: 'Running efficiency', times: [0, 3], values: [4, 8] };
+  await writeRuleOutputs(id, { ruleoutput3: series });
+  await deleteGpxFile(path!);
+
+  expect(await readRuleOutputs(id)).toEqual([{ slot: 'ruleoutput3', ...series }]);
+  await removeRuleOutputs(id);
+  expect(await readRuleOutputs(id)).toEqual([]);
 });

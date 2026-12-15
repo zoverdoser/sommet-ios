@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { useRoute, RouteProp, useNavigation } from '@react-navigation/native';
+import React, { useCallback, useRef, useState } from 'react';
+import { useFocusEffect, useRoute, RouteProp, useNavigation } from '@react-navigation/native';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../../App';
 import {
@@ -11,7 +11,7 @@ import { ExerciseMode, FIELD_TYPES, fieldTypeLabel, builtInScreenName } from '..
 import { clearCustomModesCache } from '../services/CustomModesCache';
 import { writeLegacySportMode, LegacyModePatch } from '../services/AmbitLegacySportModes';
 import {
-  readCustomModes, renameCustomMode, writeCustomModeField, writeCustomModeDisplayField,
+  readCustomModes, renameCustomMode, writeCustomModeField, writeCustomModeDisplayField, writeCustomModeAppLogging,
 } from '../services/CustomModesService';
 import {
   readSportModes, applySportModeEdit, plans, SportSummary, SportModeManageState,
@@ -83,12 +83,14 @@ export default function SportModesScreen() {
   const variant = route.params?.variant;
   const maxDisplays = maxDisplaysForVariant(variant);
   const [modes, setModes] = useState<ExerciseMode[] | null>(null);
+  const [appNames, setAppNames] = useState<string[]>([]);
   // Ambit1/2: read via the legacy 0x2000 path, rendered read-only (no Ambit3 editor/structural
   // read, which crashes on this family). See CustomModesService.readCustomModes.
   const [isLegacy, setIsLegacy] = useState(false);
   const [phase, setPhase] = useState<Phase>('idle');
   const [error, setError] = useState<string | undefined>();
   const [writingMode, setWritingMode] = useState<string | null>(null);
+  const detailWrite = useRef(false);
   // The mode whose last change reached the watch, and in which card, for a short "Saved" line
   // there (F23).
   const [saved, setSaved] = useState<{ name: string; where: 'settings' | 'display' } | null>(null);
@@ -134,14 +136,15 @@ export default function SportModesScreen() {
     setHrLimitsEdits(hrLimits);
   }
 
-  async function handleRead() {
+  async function handleRead(includeAppNames = false) {
     let legacy = false;
     await readCustomModes(s => {
       setPhase(s.phase);
       setError(s.error);
       if (s.modes) applyModes(s.modes);
+      if (s.appNames) setAppNames(s.appNames);
       if (s.legacy) legacy = true;
-    }, overBle);
+    }, overBle, includeAppNames);
     setIsLegacy(legacy);
     // Ambit1/2 have no Ambit3 structural view, and readSportModes() reads the same CustomModes
     // region that crashes on this family - skip it entirely for legacy (the read-only list is
@@ -157,19 +160,16 @@ export default function SportModesScreen() {
     }
   }
 
-  // Auto-read on open - this screen is only reachable from Home while a watch is connected
-  // (USB or BLE, `overBle` says which), so read the modes automatically instead of making the
-  // user tap a button (André, 2026-08-18: automatic on connect, either transport, both apps).
-  // Read on open, and drop the in-session CustomModes cache on leave so the next visit reads
-  // fresh (the cache only exists to spare edits a redundant 12KB re-read while this screen is up).
-  useEffect(() => {
-    handleRead();
-    return () => { clearCustomModesCache(); };
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Re-read on focus so an app installed in App Zone appears when the user comes back.
+  useFocusEffect(useCallback(() => {
+    void handleRead(true);
+    return clearCustomModesCache;
+  }, [overBle])); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Run one structural edit (create/delete/multisport), then refresh both views. The error, if
   // any, is captured from the state callback (async state can't be read back after the await).
   async function runEdit(build: Parameters<typeof applySportModeEdit>[0]) {
+    if (detailWrite.current) return;
     let errorMsg: string | undefined;
     const fresh = await applySportModeEdit(build, s => {
       setWriteState(s);
@@ -213,14 +213,19 @@ export default function SportModesScreen() {
   // card the change was made in.
   async function withWrite(modeName: string, action: () => Promise<{ ok: boolean; error?: string } | undefined>,
                            savedAs = modeName, where: 'settings' | 'display' = 'settings') {
+    if (detailWrite.current || manageBusy) return;
+    detailWrite.current = true;
     setSaved(null);
     setWritingMode(modeName);
-    const result = await action();
-    setWritingMode(null);
-    if (result && !result.ok && result.error) Alert.alert(t.error, result.error);
-    // Say when it worked: a line under the mode, as a pop-up after every toggle would be too much.
-    if (result?.ok) setSaved({ name: savedAs, where });
-    await handleRead();
+    try {
+      const result = await action();
+      if (result && !result.ok && result.error) Alert.alert(t.error, result.error);
+      if (result?.ok) setSaved({ name: savedAs, where });
+      await handleRead();
+    } finally {
+      detailWrite.current = false;
+      setWritingMode(null);
+    }
   }
 
   // Ambit1/2 (legacy) edits go through the 0x2000 region read-modify-write, not the Ambit3
@@ -283,12 +288,16 @@ export default function SportModesScreen() {
   }
 
   const busy = phase === 'connecting' || phase === 'reading';
-  const selectedMode = modes?.find(m => m.settings.name === selectedName) ?? null;
+  const modeIndex = modes?.findIndex(m => m.settings.name === selectedName) ?? -1;
+  const selectedMode = modes?.[modeIndex];
 
   // ── Detail view ──
   if (selectedMode) {
     const name = selectedMode.settings.name;
-    const isWriting = writingMode === name;
+    const isWriting = writingMode !== null;
+    const activeApps = selectedMode.appRules
+      .map((rule, slot) => ({ rule, slot }))
+      .filter(({ rule }) => rule.enabled);
     const realDisplays = selectedMode.displays.filter(d => !d.isBuiltIn);
     const currentDisplay = selectedMode.displays[selectedDisplayIndex] ?? null;
 
@@ -379,6 +388,32 @@ export default function SportModesScreen() {
               );
             })}
           </View>
+
+          {!isLegacy && (
+            <>
+              <Text style={styles(theme).label}>{t.sportModesAppLogging}</Text>
+              {activeApps.length === 0 && (
+                <Text style={styles(theme).sectionDesc}>{t.sportModesAppLoggingEmpty}</Text>
+              )}
+              {activeApps.map(({ rule, slot }) => {
+                const appName = appNames[rule.appIndex] || t.sportModesAppName(slot + 1);
+                return (
+                  <View key={slot} style={styles(theme).row}>
+                    <Text style={styles(theme).fieldText}>{appName}</Text>
+                    <Toggle
+                      accessibilityLabel={t.sportModesRecordApp(appName)}
+                      value={rule.logging}
+                      disabled={isWriting || manageBusy || phase !== 'done'}
+                      onValueChange={logging => withWrite(name, () => writeCustomModeAppLogging({
+                        modeIndex, modeId: selectedMode.settings.customModeId, modeName: name,
+                        slot, appIndex: rule.appIndex,
+                      }, logging, overBle))}
+                    />
+                  </View>
+                );
+              })}
+            </>
+          )}
 
           {isWriting && (
             <View style={styles(theme).statusRow}>

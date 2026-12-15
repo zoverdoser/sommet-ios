@@ -280,6 +280,7 @@ export function readTag(bytes: Uint8Array, offset: number): Tag | null {
 export interface ExerciseModeSettings {
   name: string;
   activityId: number;
+  customModeId: number;
   useHw: number;
   altiBaroMode: number;
   recordingInterval: number;
@@ -296,6 +297,7 @@ function decodeSettings(bytes: Uint8Array, offset: number): ExerciseModeSettings
   return {
     name,
     activityId: u16(at('ActivityID')),
+    customModeId: (u16(at('CustomModeIdLow')) | (u16(at('CustomModeIdHigh')) << 16)) >>> 0,
     useHw: u16(at('UseHw')),
     altiBaroMode: u16(at('AltiBaroMode')),
     recordingInterval: u16(at('RecordingInterval')),
@@ -418,22 +420,56 @@ function numberDisplays(displays: Display[]): void {
 export interface ExerciseMode {
   settings: ExerciseModeSettings;
   displays: Display[];
+  appRules: SportModeAppRule[];
+}
+
+export interface SportModeAppRule {
+  appIndex: number;
+  enabled: boolean;
+  logging: boolean;
+  logOffset: number;
+}
+
+function decodeAppRules(bytes: Uint8Array, offset: number, end: number): SportModeAppRule[] {
+  const rules: SportModeAppRule[] = [];
+  let cursor = offset;
+  while (cursor + 4 <= end) {
+    const tag = readTag(bytes, cursor);
+    if (!tag) break;
+    const content = cursor + 4;
+    if (content + tag.length > end) break;
+    if (tag.tagId === EXERCISE_MODES_RULE && tag.length === 6) {
+      // Each rule has three little-endian uint16 fields: RuleIdx, UseRule, LogRule.
+      rules.push({
+        appIndex: bytes[content] | (bytes[content + 1] << 8),
+        enabled: (bytes[content + 2] | bytes[content + 3]) !== 0,
+        logging: (bytes[content + 4] | bytes[content + 5]) !== 0,
+        logOffset: content + 4,
+      });
+    }
+    cursor = content + tag.length;
+  }
+  return rules;
 }
 
 function decodeExerciseMode(bytes: Uint8Array, offset: number, length: number): ExerciseMode {
   const end = offset + length;
   let cursor = offset;
   const mode: ExerciseMode = {
-    settings: { name: '', activityId: 0, useHw: 0, altiBaroMode: 0, recordingInterval: 0,
+    settings: { name: '', activityId: 0, customModeId: 0, useHw: 0, altiBaroMode: 0, recordingInterval: 0,
       autolap: 0, hrHigh: 0, hrLow: 0, hrLimitsUse: 0 },
     displays: [],
+    appRules: [],
   };
   while (cursor < end) {
     const tag = readTag(bytes, cursor);
     if (!tag) break;
     const content = cursor + 4;
+    if (content + tag.length > end) break;
     if (tag.tagId === EXERCISE_MODES_SETTING_NAME_LEN64) {
       mode.settings = decodeSettings(bytes, content);
+    } else if (tag.tagId === EXERCISE_MODES_RULES) {
+      mode.appRules.push(...decodeAppRules(bytes, content, content + tag.length));
     } else if (tag.tagId === EXERCISE_MODES_DISPLAYS) {
       let subCursor = content;
       const subEnd = content + tag.length;
@@ -493,12 +529,14 @@ export function decode(bytes: Uint8Array): DecodedCustomModes {
   }
   let cursor = 4;
   const end = 4 + root.length;
+  if (end > bytes.length) throw new Error('Truncated CustomModes region');
   const result: DecodedCustomModes = { exerciseModes: [], sportModes: [] };
 
   while (cursor < end) {
     const tag = readTag(bytes, cursor);
     if (!tag) break;
     const content = cursor + 4;
+    if (content + tag.length > end) break;
 
     if (tag.tagId === EXERCISE_MODES) {
       let subCursor = content;
@@ -507,6 +545,7 @@ export function decode(bytes: Uint8Array): DecodedCustomModes {
         const subTag = readTag(bytes, subCursor);
         if (!subTag) break;
         const subContent = subCursor + 4;
+        if (subContent + subTag.length > subEnd) break;
         if (subTag.tagId === EXERCISE_MODES_MODE) {
           result.exerciseModes.push(decodeExerciseMode(bytes, subContent, subTag.length));
         }

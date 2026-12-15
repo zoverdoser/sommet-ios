@@ -1,5 +1,5 @@
 import { readCustomModesRaw, writeCustomModesRaw } from '../native/AmbitUsbModule';
-import { getCustomModesCache, setCustomModesCache } from './CustomModesCache';
+import { clearCustomModesCache, getCustomModesCache, setCustomModesCache } from './CustomModesCache';
 
 // The current CustomModes region — from the in-session cache the Sport Modes screen seeded on
 // read, or a fresh read if the cache is cold. Lets an edit skip re-reading the 12KB region it
@@ -14,7 +14,7 @@ async function currentRegion(): Promise<Uint8Array> {
 import { base64ToBytes, bytesToBase64 } from './Base64';
 import { decodeSportModeName, encodeSportModeName } from './SportModeNames';
 import {
-  readTag, fieldTypeName, FIELD_TYPE_VALUES, NAME_FIELD_WIDTH, SETTING_FIELD_OFFSETS,
+  decode, readTag, fieldTypeName, FIELD_TYPE_VALUES, NAME_FIELD_WIDTH, SETTING_FIELD_OFFSETS,
   DEVICE_CUSTOM, EXERCISE_MODES, EXERCISE_MODES_MODE, EXERCISE_MODES_SETTING_NAME_LEN64,
   EXERCISE_MODES_DISPLAYS, EXERCISE_MODES_DISP_FIELD,
   EXERCISE_MODES_DISP_FIELD_SETTING, SPORT_MODES, SPORT_MODE, SPORT_MODE_SETTING_NAME_LEN64,
@@ -235,6 +235,44 @@ function findFieldSettingOffset(bytes: Uint8Array, modeName: string, displayInde
 async function reReadMatches(modified: Uint8Array): Promise<boolean> {
   const after = base64ToBytes(await readCustomModesRaw());
   return bytesEqual(after, modified);
+}
+
+export interface AppLoggingTarget {
+  modeIndex: number;
+  modeId: number;
+  modeName: string;
+  slot: number;
+  appIndex: number;
+}
+
+/** Match the selected mode and rule against a fresh image, then patch only LogRule. */
+export async function writeAppLogging(target: AppLoggingTarget, logging: boolean): Promise<{ ok: boolean; error?: string }> {
+  const before = base64ToBytes(await readCustomModesRaw());
+  setCustomModesCache(before);
+  const mode = decode(before).exerciseModes[target.modeIndex];
+  const rule = mode?.appRules[target.slot];
+  if (mode?.settings.customModeId !== target.modeId || mode.settings.name !== target.modeName ||
+      !rule?.enabled || rule.appIndex !== target.appIndex) {
+    return { ok: false, error: 'The sport mode or Suunto App changed on the watch. Try again after it reloads.' };
+  }
+
+  const offset = rule.logOffset;
+  if (before[offset] > 1 || before[offset + 1] !== 0) {
+    return { ok: false, error: 'The watch returned an invalid App logging flag.' };
+  }
+  if (rule.logging === logging) return { ok: true };
+
+  const modified = new Uint8Array(before);
+  modified[offset] = logging ? 1 : 0;
+  clearCustomModesCache();
+  if (!await writeCustomModesRaw(bytesToBase64(modified))) {
+    return { ok: false, error: 'The watch did not acknowledge the App logging change.' };
+  }
+  if (!await reReadMatches(modified)) {
+    return { ok: false, error: 'The watch did not confirm the App logging change.' };
+  }
+  setCustomModesCache(modified);
+  return { ok: true };
 }
 
 export interface RenameModeResult {

@@ -12,7 +12,7 @@ import {
   ActivityPageRow, getActivityPage, getActivityTypes, saveActivityMetrics, getActivitiesMissingMetrics,
   ACTIVITY_PAGE, GPX_METRIC_COLUMNS,
 } from '../database/db';
-import { readGpxFile } from '../services/GpxService';
+import { readGpxFile, removeRuleOutputs } from '../services/GpxService';
 import { adoptOrphanGpx, backfillMovingTimes } from '../services/OrphanGpx';
 import { extractGpxMetadata, GpxMetadata } from '../services/GpxParser';
 import RNFS from 'react-native-fs';
@@ -316,6 +316,7 @@ export default function LogListScreen() {
           style: 'destructive',
           onPress: async () => {
             await deleteActivity(item.id);           // ajoute à la liste noire
+            await removeRuleOutputs(item.id).catch(() => {});
             if (item.gpx_path) {
               await RNFS.unlink(item.gpx_path).catch(() => {});
             }

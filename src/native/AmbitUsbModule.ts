@@ -2,6 +2,7 @@ import { t } from '../i18n';
 import { backupCustomModes } from '../services/CustomModesBackup';
 import { NativeModules, NativeEventEmitter } from 'react-native';
 import type { DeviceConnector, DeviceInfo, SyncProgressEvent } from './DeviceConnector';
+import type { LoggedRuleOutputs } from '../services/RuleOutputs';
 
 const { AmbitUsbModule: NativeAmbit } = NativeModules;
 
@@ -164,6 +165,9 @@ export const getLogs    = (knownIds?: string[]) => ambitConnector.getLogs(knownI
  * right after getLogs(), before any reconnect. Outdoor = track + sensor channels, indoor = sensor
  * channels. See fitexport::build (jni_bridge.cpp / AmbitUsbModule.mm). */
 export const getLogFits = (): Promise<string[]> => NativeAmbit.getLogFits();
+/** Cached Suunto App outputs in the most recent getLogs() order. Reads no watch data. */
+export const getLogRuleOutputs = (): Promise<Array<LoggedRuleOutputs | null>> =>
+  NativeAmbit.getLogRuleOutputs?.() ?? Promise.resolve([]);
 export const updateSgee = (path: string) => ambitConnector.updateSgee!(path);
 
 /** Experimental "mark synced" write-back (OFF by default). Marks every move read this session

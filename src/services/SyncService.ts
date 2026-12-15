@@ -1,6 +1,7 @@
 import { DeviceProvider } from './devices/DeviceProvider';
 import { ambitDeviceProvider } from './devices/AmbitDeviceProvider';
-import { writeGpxFile, writeFitFile } from './GpxService';
+import { writeGpxFile, writeFitFile, writeRuleOutputs } from './GpxService';
+import { labelRuleOutputs, type LoggedRuleOutputs, type RuleLabels } from './RuleOutputs';
 import { extractGpxMetadata } from './GpxParser';
 import { isActivitySynced, isActivityDeleted, markActivitySynced, getAllSyncedIds, clearDeletedActivities, rejectJunkActivity } from '../database/db';
 import { isMarkSyncedEnabled } from './MarkSynced';
@@ -113,6 +114,18 @@ export async function runSync(
     }
   }
 
+  let ruleLogs: Array<LoggedRuleOutputs | null> = [];
+  let ruleLabels: RuleLabels | undefined;
+  if (provider.getLogRuleOutputs) {
+    try {
+      const results = await provider.getLogRuleOutputs();
+      if (results.length === gpxLogs.length) ruleLogs = results;
+      if (ruleLogs.some(log => log?.sportmode != null)) ruleLabels = await provider.readRuleLabels?.();
+    } catch (e: any) {
+      console.log('[sync] Suunto App output metadata unavailable:', e?.message ?? e);
+    }
+  }
+
   // ── 2b. Mark-synced write-back (experimental Settings toggle, OFF by default) ──
   // The moves in gpxLogs are exactly the ones read this session (the watch skipped the
   // already-known ones), so their indices match the native cache 0..gpxLogs.length-1. Tell
@@ -180,6 +193,15 @@ export async function runSync(
         await writeFitFile(id, fitLogs[i], refresh);
       } catch (e: any) {
         console.log(`[sync] .fit write failed for ${id}, GPX still saved:`, e?.message ?? e);
+      }
+    }
+
+    const ruleLog = ruleLogs[i];
+    if (ruleLog) {
+      try {
+        await writeRuleOutputs(id, labelRuleOutputs(ruleLog, ruleLabels));
+      } catch (e: any) {
+        console.log(`[sync] Suunto App outputs not saved for ${id}:`, e?.message ?? e);
       }
     }
 

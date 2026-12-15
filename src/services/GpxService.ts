@@ -1,4 +1,5 @@
 import RNFS from 'react-native-fs';
+import { ruleSeriesList, type RuleOutputMap } from './RuleOutputs';
 
 const ACTIVITIES_DIR = `${RNFS.DocumentDirectoryPath}/activities`;
 
@@ -47,6 +48,27 @@ export async function writeFitFile(id: string, base64: string, overwrite = false
   if (!overwrite && await RNFS.exists(path)) return null;
   await RNFS.writeFile(path, base64, 'base64');
   return path;
+}
+
+const ruleOutputsPath = (id: string) => `${ACTIVITIES_DIR}/${activityFileStem(id)}.rules.json`;
+
+/** Keep these recordings by activity id, so evicting its cached GPX does not remove them. */
+export async function writeRuleOutputs(id: string, outputs: RuleOutputMap): Promise<void> {
+  await ensureDir();
+  await RNFS.writeFile(ruleOutputsPath(id), JSON.stringify(outputs), 'utf8');
+}
+
+export async function readRuleOutputs(id: string): Promise<ReturnType<typeof ruleSeriesList>> {
+  const path = ruleOutputsPath(id);
+  try {
+    if (await RNFS.exists(path)) return ruleSeriesList(JSON.parse(await RNFS.readFile(path, 'utf8')));
+  } catch { /* A missing or damaged sidecar cannot block the charts. */ }
+  return [];
+}
+
+export async function removeRuleOutputs(id: string): Promise<void> {
+  const path = ruleOutputsPath(id);
+  if (await RNFS.exists(path)) await RNFS.unlink(path);
 }
 
 /** Whether an activity with this id is already in the library (checked before a slow device

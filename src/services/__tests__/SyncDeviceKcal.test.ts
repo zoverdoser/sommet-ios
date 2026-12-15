@@ -6,7 +6,7 @@ export {};
 
 const mockSaved: any[] = [];
 jest.mock('../devices/AmbitDeviceProvider', () => ({ ambitDeviceProvider: {} }));
-jest.mock('../GpxService', () => ({ writeGpxFile: jest.fn(async () => '/files/a.gpx'), writeFitFile: jest.fn() }));
+jest.mock('../GpxService', () => ({ writeGpxFile: jest.fn(async () => '/files/a.gpx'), writeFitFile: jest.fn(), writeRuleOutputs: jest.fn() }));
 jest.mock('../GpxParser', () => ({
   extractGpxMetadata: jest.fn(() => ({
     date: '2026-10-29T08:20:55.000Z', durationS: 2653, distanceM: 1325, dPlus: 0,
@@ -25,6 +25,8 @@ jest.mock('../../database/db', () => ({
 }));
 
 const { runSync } = require('../SyncService') as typeof import('../SyncService');
+const { extractGpxMetadata } = require('../GpxParser') as typeof import('../GpxParser');
+const { writeRuleOutputs } = require('../GpxService') as typeof import('../GpxService');
 
 function watch(extra: Record<string, any> = {}) {
   return {
@@ -38,7 +40,7 @@ function watch(extra: Record<string, any> = {}) {
   };
 }
 
-beforeEach(() => { mockSaved.length = 0; });
+beforeEach(() => { mockSaved.length = 0; jest.mocked(writeRuleOutputs).mockClear(); });
 
 test('the move keeps the watch calories and is saved under the watch serial', async () => {
   await runSync(() => {}, watch({ serial: async () => '8A153C5111000900' }));
@@ -61,4 +63,30 @@ test('a clock the watch refused is reported as not set', async () => {
   const states: any[] = [];
   await runSync(s => states.push(s), watch({ setClock: async () => { throw new Error('TIME_SYNC_FAILED'); } }));
   expect(states[states.length - 1]).toMatchObject({ phase: 'done', clockSet: false });
+});
+
+test('only the move that recorded Suunto App outputs receives them, even if a name read fails', async () => {
+  const later = { ...extractGpxMetadata(''), date: '2026-10-29T10:20:55.000Z' };
+  jest.mocked(extractGpxMetadata).mockImplementationOnce(() => ({ ...later, date: '2026-10-29T08:20:55.000Z' }));
+  jest.mocked(extractGpxMetadata).mockReturnValueOnce(later);
+  const samples = { times: [1, 2], values: [3, 4] };
+  const readRuleLabels = jest.fn(async () => { throw new Error('Watch link closed'); });
+  const count = await runSync(() => {}, watch({
+    getLogs: async () => ['<gpx/>', '<gpx/>'],
+    getLogRuleOutputs: async () => [null, { sportmode: 42, series: { ruleoutput1: samples } }],
+    readRuleLabels,
+  }));
+
+  expect(count).toBe(2);
+  expect(readRuleLabels).toHaveBeenCalledTimes(1);
+  expect(writeRuleOutputs).toHaveBeenCalledTimes(1);
+  expect(writeRuleOutputs).toHaveBeenCalledWith('20261029T102055', { ruleoutput1: { ...samples, label: 'App output 1' } });
+});
+
+test('a sync without logged outputs skips the watch metadata reads', async () => {
+  const readRuleLabels = jest.fn();
+  await runSync(() => {}, watch({ getLogRuleOutputs: async () => [null], readRuleLabels }));
+
+  expect(readRuleLabels).not.toHaveBeenCalled();
+  expect(writeRuleOutputs).not.toHaveBeenCalled();
 });

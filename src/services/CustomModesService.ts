@@ -2,12 +2,15 @@ import { connect, disconnect, getDeviceInfo, readCustomModesRaw } from '../nativ
 import { base64ToBytes } from './Base64';
 import { setCustomModesCache } from './CustomModesCache';
 import { decode, ExerciseMode } from './CustomModesReader';
+import { decodeApps } from './AppsCodec';
+import { readWatchAppsRegion } from './RuleLabelRegions';
 import { isAmbit12 } from './AmbitSettingsService';
 import { readLegacySportModes, LegacyMode } from './AmbitLegacySportModes';
 import {
   renameMode as renameModeRaw, RenameModeResult,
   writeField as writeFieldRaw, WriteFieldResult,
   writeDisplayField as writeDisplayFieldRaw, WriteDisplayFieldResult,
+  writeAppLogging, type AppLoggingTarget,
 } from './CustomModesWriter';
 
 // Thin connect/read/disconnect and connect/write/disconnect orchestration, matching
@@ -31,6 +34,7 @@ import {
 export interface ReadCustomModesState {
   phase: 'idle' | 'connecting' | 'reading' | 'done' | 'error';
   modes?: ExerciseMode[];
+  appNames?: string[];
   // True when the connected watch is an Ambit1/2 read via the legacy path (region 0x2000),
   // not the Ambit3 CustomModes region. The screen renders these read-only and skips the
   // Ambit3-only structural/summary read (which would crash on this family).
@@ -46,6 +50,7 @@ function legacyToExerciseMode(m: LegacyMode): ExerciseMode {
     settings: {
       name: m.name,
       activityId: m.activityId,
+      customModeId: 0,
       useHw: m.useHw,
       altiBaroMode: m.altiBaroMode,
       recordingInterval: m.recordingInterval,
@@ -55,13 +60,14 @@ function legacyToExerciseMode(m: LegacyMode): ExerciseMode {
       hrLimitsUse: m.useHrLimits ? 1 : 0,
     },
     displays: [],
+    appRules: [],
   };
 }
 
 /** Real, read-only (0x0b17 flash read) - safe any time the watch is connected. Over BLE
  * (overBle) runs on the already-open link; over USB opens its own short-lived connection. */
 export async function readCustomModes(
-  onState: (s: ReadCustomModesState) => void, overBle = false,
+  onState: (s: ReadCustomModesState) => void, overBle = false, includeAppNames = false,
 ): Promise<void> {
   onState({ phase: overBle ? 'reading' : 'connecting' });
   if (!overBle) {
@@ -82,18 +88,41 @@ export async function readCustomModes(
       try { legacy = isAmbit12((await getDeviceInfo()).name); } catch { /* assume Ambit3 */ }
       if (legacy) {
         const modes = (await readLegacySportModes()).map(legacyToExerciseMode);
-        onState({ phase: 'done', modes, legacy: true });
+        onState({ phase: 'done', modes, legacy: true, appNames: includeAppNames ? [] : undefined });
         return;
       }
     }
     const bytes = base64ToBytes(await readCustomModesRaw());
     setCustomModesCache(bytes);   // seed the cache so edits don't re-read the 12KB region
     const decoded = decode(bytes);
-    onState({ phase: 'done', modes: decoded.exerciseModes });
+    let appNames: string[] | undefined;
+    if (includeAppNames) {
+      const hasApps = decoded.exerciseModes.some(mode => mode.appRules.some(rule => rule.enabled));
+      const apps = hasApps ? await readWatchAppsRegion().catch(() => undefined) : undefined;
+      appNames = apps ? decodeApps(apps).map(app => app.name) : [];
+    }
+    onState({ phase: 'done', modes: decoded.exerciseModes, appNames });
   } catch (e: any) {
     onState({ phase: 'error', error: e?.message ?? 'Failed to read CustomModes' });
   } finally {
     if (!overBle) await disconnect().catch(() => {});
+  }
+}
+
+export async function writeCustomModeAppLogging(
+  target: AppLoggingTarget, logging: boolean, overBle = false,
+): Promise<{ ok: boolean; error?: string }> {
+  let opened = false;
+  try {
+    if (!overBle) {
+      await connect();
+      opened = true;
+    }
+    return await writeAppLogging(target, logging);
+  } catch (e: any) {
+    return { ok: false, error: e?.message ?? 'Could not change App logging.' };
+  } finally {
+    if (opened) await disconnect().catch(() => {});
   }
 }
 

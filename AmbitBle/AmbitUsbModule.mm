@@ -106,6 +106,8 @@ static std::set<std::string> g_known_dates;
 // Parallel to g_log_cache (same index): each read move's native FIT, base64-encoded (or "" for a
 // move with no usable samples). Consumed by getLogFits. Twin of jni_bridge.cpp's g_log_fit_b64.
 static std::vector<std::string> g_log_fit_b64;
+// One entry per downloaded move, in GPX order. NSNull means no Suunto App output.
+static NSMutableArray *g_log_rule_outputs;
 
 static std::string formatLogId(const ambit_log_header_t *h) {
     char buf[20];
@@ -655,6 +657,48 @@ static std::vector<uint8_t> build(const ambit_log_entry_t *entry) {
 
 }  // namespace fitexport
 
+static id buildRuleOutputs(const ambit_log_entry_t *entry) {
+    NSMutableArray<NSNumber *> *times[5] = {};
+    NSMutableArray<NSNumber *> *values[5] = {};
+    NSNumber *sportMode = nil;
+    for (uint32_t i = 0; i < entry->samples_count; ++i) {
+        const ambit_log_sample_t &sample = entry->samples[i];
+        if (sample.type == ambit_log_sample_type_activity && !sportMode) {
+            sportMode = @(sample.u.activity.sportmode);
+        }
+        if (sample.type != ambit_log_sample_type_periodic) continue;
+        for (uint8_t j = 0; j < sample.u.periodic.value_count; ++j) {
+            const ambit_log_sample_periodic_value_t &reading = sample.u.periodic.values[j];
+            int slot;
+            int32_t value;
+            switch (reading.type) {
+                case ambit_log_sample_periodic_type_ruleoutput1: slot = 0; value = reading.u.ruleoutput1; break;
+                case ambit_log_sample_periodic_type_ruleoutput2: slot = 1; value = reading.u.ruleoutput2; break;
+                case ambit_log_sample_periodic_type_ruleoutput3: slot = 2; value = reading.u.ruleoutput3; break;
+                case ambit_log_sample_periodic_type_ruleoutput4: slot = 3; value = reading.u.ruleoutput4; break;
+                case ambit_log_sample_periodic_type_ruleoutput5: slot = 4; value = reading.u.ruleoutput5; break;
+                default: continue;
+            }
+            if (value == INT32_MIN) continue; // The watch's sentinel for an unrecorded sample.
+            if (!times[slot]) {
+                times[slot] = [NSMutableArray array];
+                values[slot] = [NSMutableArray array];
+            }
+            [times[slot] addObject:@(sample.time / 1000.0)];
+            [values[slot] addObject:@(value)];
+        }
+    }
+
+    NSMutableDictionary *series = [NSMutableDictionary dictionary];
+    for (int slot = 0; slot < 5; ++slot) {
+        if (!times[slot]) continue;
+        NSString *key = [NSString stringWithFormat:@"ruleoutput%d", slot + 1];
+        series[key] = @{@"times": times[slot], @"values": values[slot]};
+    }
+    if (!series.count) return [NSNull null];
+    return @{@"sportmode": sportMode ?: (id)[NSNull null], @"series": series};
+}
+
 static void log_push_callback(void *ud, ambit_log_entry_t *entry) {
     (void)ud;
     g_log_cache.push_back(convertEntryToGpx(entry));
@@ -663,6 +707,7 @@ static void log_push_callback(void *ud, ambit_log_entry_t *entry) {
     std::string fb = fit.empty() ? std::string()
         : std::string([b64(fit.data(), fit.size()) UTF8String]);
     g_log_fit_b64.push_back(fb);
+    [g_log_rule_outputs addObject:buildRuleOutputs(entry)];
 }
 
 static int log_skip_callback(void *ud, ambit_log_header_t *header) {
@@ -962,6 +1007,7 @@ RCT_EXPORT_METHOD(getLogs:(NSArray *)knownIds resolver:(RCTPromiseResolveBlock)r
     g_log_cache.clear();
     g_log_fit_b64.clear();
     g_log_dates.clear();
+    g_log_rule_outputs = [NSMutableArray array];
 
     CORE_LOG("getLogs: calling libambit_log_read ...");
     int ret = libambit_log_read(dev, log_skip_callback, log_push_callback, log_progress_callback, (__bridge void *)self);
@@ -986,6 +1032,10 @@ RCT_EXPORT_METHOD(getLogFits:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromis
         [results addObject:[NSString stringWithUTF8String:g_log_fit_b64[i].c_str()]];
     }
     resolve(results);
+}
+
+RCT_EXPORT_METHOD(getLogRuleOutputs:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject) {
+    resolve([g_log_rule_outputs copy] ?: @[]);
 }
 
 RCT_EXPORT_METHOD(markReadLogsSynced:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject) {

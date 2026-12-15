@@ -69,6 +69,15 @@ function startsWithMagic(b: Uint8Array, off: number): boolean {
   return true;
 }
 
+/** The Apps directory's total used length, or 0 for an empty or invalid directory header. */
+export function appsUsedLength(probe: Uint8Array): number {
+  if (probe.length < 8) return 0;
+  const entries = u16(probe, 0);
+  const totalOffset = 4 + 4 * entries;
+  if (entries === 0 || entries > 1000 || totalOffset + 4 > probe.length) return 0;
+  return u32(probe, totalOffset);
+}
+
 /** Decode the Apps region into its live entries (with each entry's raw block). Returns [] for
  * an empty/all-0xFF region or anything that doesn't match the directory format - never guesses. */
 export function decodeApps(data: Uint8Array): AppEntry[] {

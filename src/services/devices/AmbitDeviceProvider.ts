@@ -6,6 +6,7 @@ import { DeviceProvider, DeviceInfo } from './DeviceProvider';
 import { SyncProgressEvent } from '../../native/AmbitUsbModule';
 import { markReadLogsSynced } from '../MarkSynced';
 import { syncWatchSteps } from '../AmbitSteps';
+import { readRuleLabels } from '../RuleLabelRegions';
 
 export class AmbitDeviceProvider implements DeviceProvider {
   readonly deviceName = 'Suunto Ambit';
@@ -25,6 +26,9 @@ export class AmbitDeviceProvider implements DeviceProvider {
   getLogFits(): Promise<string[]> {
     return AmbitUsbModule.getLogFits();
   }
+
+  getLogRuleOutputs = AmbitUsbModule.getLogRuleOutputs;
+  readRuleLabels = readRuleLabels;
 
   onSyncProgress(callback: (event: SyncProgressEvent) => void): () => void {
     return AmbitUsbModule.onSyncProgress(callback);

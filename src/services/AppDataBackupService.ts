@@ -129,7 +129,7 @@ export async function buildAppDataBundle(): Promise<AppDataBundle> {
   if (await RNFS.exists(ACTIVITIES_DIR)) {
     for (const item of await RNFS.readDir(ACTIVITIES_DIR)) {
       if (!item.isFile()) continue;
-      if (item.name.endsWith('.gpx')) {
+      if (item.name.endsWith('.gpx') || item.name.endsWith('.rules.json')) {
         files.push({ name: item.name, enc: 'utf8', data: await RNFS.readFile(item.path, 'utf8') });
       } else if (item.name.endsWith('.fit')) {
         files.push({ name: item.name, enc: 'base64', data: await RNFS.readFile(item.path, 'base64') });
