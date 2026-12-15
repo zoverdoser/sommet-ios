@@ -4,7 +4,7 @@ Sommet is an open-source companion app for iPhone and iPad that helps you keep u
 
 ## Features
 
-- **Activities and training history.** Download workouts from a watch and browse their maps, charts, calendar, and training totals. Save or share activities as GPX or FIT. You can also upload them to Strava, Runalyze, or intervals.icu when configured.
+- **Activities and training history.** Download workouts from a watch and browse their maps, charts, calendar, and training totals. Select multiple metrics at once in **Activity Charts**. Save or share activities as GPX or FIT, or upload them to Strava, Runalyze, or intervals.icu when configured.
 - **Routes and points of interest.** Import GPX routes and waypoints, create points of interest on the map, and organize them in the local Library. Copy routes and points to a compatible watch, or export items already stored on it.
 - **Multi-route comparison.** Open **Routes & POIs → … → Compare routes** to overlay up to five routes from the Library and the watch. Each route has its own line color, with slope colors on the outer edge. You can switch basemaps and show or hide route waypoints.
 - **Maps and route planning.** Inspect elevation profiles and cumulative ascent in route details, view weather along a route, and download basemap areas for offline use. Route details and the comparison map show online terrain contours.
@@ -15,7 +15,11 @@ Sommet is an open-source companion app for iPhone and iPad that helps you keep u
 
 Sommet for iOS connects over Bluetooth Low Energy to the **Suunto Ambit3** family, **Traverse**, **Traverse Alpha**, and **Kailash**. Available features depend on the watch model. For USB-only watches such as Ambit and Ambit2, see the [upstream Sommet project](https://github.com/skinnie/sommet).
 
-This repository contains the standalone iOS port of [Sommet](https://github.com/skinnie/sommet), based on upstream commit `c9f826b`. It includes the React Native app, Xcode project, and watch protocol sources.
+This repository contains the standalone iOS port of [Sommet](https://github.com/skinnie/sommet). The current upstream reference is [`4d60fc47`](https://github.com/skinnie/sommet/commit/4d60fc478a916bff9a6ad0f7b1c7999010e86fc3), with selected changes ported to iOS. This repository includes the React Native app, Xcode project, and watch protocol sources.
+
+## Recording Suunto App output
+
+With a compatible watch connected, open **Sport Modes**, select a mode, and turn on **App logging** for the Suunto App you want to record. Each mode has its own switch for each enabled app. The setting applies to new activities recorded in that mode. After syncing an activity that contains app output, find the curves under **Activity Charts** in the activity detail.
 
 ## Build and debug
 
@@ -32,7 +36,7 @@ pod install
 3. On the iPhone, grant Sommet Bluetooth access. On the Traverse Alpha, choose **Pair Mobile App**, then connect from Sommet.
 4. Check that Home identifies **Suunto Traverse Alpha** and shows its battery level. Read an activity and export a GPX/FIT file before testing navigation writes. Exports saved without a picker appear in **Files → On My iPhone → Sommet → Downloads**.
 
-The iPhone uses BLE to communicate with the watch. Use Xcode's console for `[sommet.ble]` and `[sommet.core]` messages. BLE reconnect runs while the app is in the foreground. Forgetting a watch in Sommet removes its app registration. Manage system pairing in iOS Bluetooth settings.
+The iPhone uses BLE to communicate with the watch. On a Kailash, use **Options → Connectivity → Pair MobileApp?** to pair. A paired Kailash reconnects on its own while Sommet is in the foreground. Use Xcode's console for `[sommet.ble]` and `[sommet.core]` messages. Forgetting a watch in Sommet removes its app registration. Manage system pairing in iOS Bluetooth settings.
 
 ## Local configuration
 
